@@ -395,7 +395,9 @@ impl RendezvousMediator {
                             }
                             // This server is down, the other one may well be up: only this
                             // one's state goes offline.
-                            Config::update_latency(&check_port(&host, RENDEZVOUS_PORT), -1);
+                            if !crate::is_public_fallback_host(&host) {
+                                Config::update_latency(&check_port(&host, RENDEZVOUS_PORT), -1);
+                            }
                             while !SHOULD_EXIT.load(Ordering::SeqCst)
                                 && (started.elapsed().as_millis() as u64) < retry_after
                             {
@@ -465,6 +467,9 @@ impl RendezvousMediator {
         let mut last_dns_check = Instant::now();
         let mut old_latency = 0;
         let mut ema_latency = 0;
+        // The latency table picks the server outgoing connections use, with the self-hosted
+        // key: the fallback stays out of it.
+        let fallback = rz.fallback;
         loop {
             let mut update_latency = || {
                 last_register_resp = Some(Instant::now());
@@ -488,7 +493,9 @@ impl RendezvousMediator {
                     n = 3000;
                 }
                 if (latency - old_latency).abs() > n || old_latency <= 0 {
-                    Config::update_latency(&host, latency);
+                    if !fallback {
+                        Config::update_latency(&host, latency);
+                    }
                     log::debug!("Latency of {}: {}ms", host, latency as f64 / 1000.);
                     old_latency = latency;
                 }
@@ -535,7 +542,9 @@ impl RendezvousMediator {
                         if timeout {
                             fails += 1;
                             if fails >= MAX_FAILS2 {
-                                Config::update_latency(&host, -1);
+                                if !fallback {
+                                    Config::update_latency(&host, -1);
+                                }
                                 old_latency = 0;
                                 if last_dns_check.elapsed().as_millis() as i64 > DNS_INTERVAL {
                                     // in some case of network reconnect (dial IP network),
@@ -548,7 +557,9 @@ impl RendezvousMediator {
                                     last_dns_check = Instant::now();
                                 }
                             } else if fails >= MAX_FAILS1 {
-                                Config::update_latency(&host, 0);
+                                if !fallback {
+                                    Config::update_latency(&host, 0);
+                                }
                                 old_latency = 0;
                             }
                         }
@@ -687,12 +698,15 @@ impl RendezvousMediator {
         let mut last_recv_msg = Instant::now();
         // we won't support connecting to multiple rendzvous servers any more, so we can use a global variable here.
         Config::set_host_key_confirmed(&rz.host_prefix, false);
+        let fallback = rz.fallback;
         loop {
             let mut update_latency = || {
                 let latency = last_register_sent
                     .map(|x| x.elapsed().as_micros() as i64)
                     .unwrap_or(0);
-                Config::update_latency(&host, latency);
+                if !fallback {
+                    Config::update_latency(&host, latency);
+                }
                 log::debug!("Latency of {}: {}ms", host, latency as f64 / 1000.);
             };
             select! {
