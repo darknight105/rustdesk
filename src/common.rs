@@ -2597,8 +2597,13 @@ fn builtin_server_applies(configured_server: &str) -> bool {
 /// Makes the built-in self-hosted server the default of an unconfigured client. These are
 /// defaults, so every option the user has set still wins.
 pub fn load_builtin_server_defaults() {
-    let applies = builtin_server_applies(&Config::get_option(BUILTIN_SERVER_KEY));
+    let configured_server = Config::get_option(BUILTIN_SERVER_KEY);
     let mut defaults = config::DEFAULT_SETTINGS.write().unwrap();
+    apply_builtin_server_defaults(&mut defaults, &configured_server);
+}
+
+fn apply_builtin_server_defaults(defaults: &mut HashMap<String, String>, configured_server: &str) {
+    let applies = builtin_server_applies(configured_server);
     for (k, v) in BUILTIN_SERVER {
         if applies {
             defaults.entry(k.to_owned()).or_insert_with(|| v.to_owned());
@@ -3339,6 +3344,40 @@ mod tests {
         let builtin = server_mode_options(SERVER_MODE_BUILTIN).unwrap();
         assert!(builtin.iter().all(|(_, v)| v.is_empty()));
         assert!(server_mode_options(SERVER_MODE_CUSTOM).is_none());
+    }
+
+    #[test]
+    fn builtin_server_returns_after_a_round_trip_through_the_public_mode() {
+        // What a process reads: the user's option, else the default.
+        fn read(user: &HashMap<String, String>, defaults: &HashMap<String, String>, k: &str) -> String {
+            user.get(k).or(defaults.get(k)).cloned().unwrap_or_default()
+        }
+        fn switch(user: &mut HashMap<String, String>, defaults: &mut HashMap<String, String>, mode: &str) {
+            for (k, v) in server_mode_options(mode).unwrap() {
+                if v.is_empty() {
+                    user.remove(k);
+                } else {
+                    user.insert(k.to_owned(), v.to_owned());
+                }
+            }
+            let configured = read(user, defaults, BUILTIN_SERVER_KEY);
+            apply_builtin_server_defaults(defaults, &configured);
+        }
+        let (mut user, mut defaults) = (HashMap::new(), HashMap::new());
+        apply_builtin_server_defaults(&mut defaults, "");
+
+        switch(&mut user, &mut defaults, SERVER_MODE_PUBLIC);
+        assert_eq!(
+            server_mode_of(&read(&user, &defaults, BUILTIN_SERVER_KEY)),
+            SERVER_MODE_PUBLIC
+        );
+        assert_eq!(read(&user, &defaults, "key"), "", "the public key applies");
+        assert_eq!(read(&user, &defaults, "relay-server"), "");
+
+        switch(&mut user, &mut defaults, SERVER_MODE_BUILTIN);
+        for (k, v) in BUILTIN_SERVER {
+            assert_eq!(read(&user, &defaults, k), v, "{k}");
+        }
     }
 
     #[test]

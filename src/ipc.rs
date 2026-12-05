@@ -1097,6 +1097,7 @@ async fn handle(data: Data, stream: &mut Connection) {
                     );
                     return;
                 }
+                crate::load_builtin_server_defaults();
                 allow_err!(stream.send(&Data::Options(None)).await);
             }
         },
