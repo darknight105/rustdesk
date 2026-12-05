@@ -2627,18 +2627,22 @@ pub fn server_mode() -> &'static str {
     server_mode_of(&get_option(BUILTIN_SERVER_KEY))
 }
 
+// What an unconfigured official client uses. It has to be named here: with an ID server set
+// and no API server, the API server is derived from the ID server instead.
+const PUBLIC_API_SERVER: &str = "https://admin.rustdesk.com";
+
 // The server options as a mode leaves them. An empty one is removed: in the built-in mode the
-// defaults then apply, in the public mode the key and API server become the public ones.
+// defaults then apply, in the public mode the key becomes the public one.
 fn server_mode_options(mode: &str) -> Option<[(&'static str, &'static str); 4]> {
-    let server = match mode {
-        SERVER_MODE_BUILTIN => "",
-        SERVER_MODE_PUBLIC => config::RENDEZVOUS_SERVERS[0],
+    let (server, api) = match mode {
+        SERVER_MODE_BUILTIN => ("", ""),
+        SERVER_MODE_PUBLIC => (config::RENDEZVOUS_SERVERS[0], PUBLIC_API_SERVER),
         _ => return None,
     };
     Some([
         (BUILTIN_SERVER_KEY, server),
         ("relay-server", ""),
-        ("api-server", ""),
+        ("api-server", api),
         ("key", ""),
     ])
 }
@@ -3325,7 +3329,13 @@ mod tests {
 
         let public = server_mode_options(SERVER_MODE_PUBLIC).unwrap();
         assert_eq!(server_mode_of(public[0].1), SERVER_MODE_PUBLIC);
-        assert!(public[1..].iter().all(|(_, v)| v.is_empty()));
+        assert_eq!(
+            get_api_server_(public[2].1.to_owned(), public[0].1.to_owned()),
+            get_api_server_(String::new(), String::new()),
+            "the API server of an unconfigured client"
+        );
+        assert_eq!(public[1].1, "");
+        assert_eq!(public[3].1, "");
         let builtin = server_mode_options(SERVER_MODE_BUILTIN).unwrap();
         assert!(builtin.iter().all(|(_, v)| v.is_empty()));
         assert!(server_mode_options(SERVER_MODE_CUSTOM).is_none());
