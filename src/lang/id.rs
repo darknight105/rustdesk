@@ -826,5 +826,13 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("install-directory-not-empty-tip", "Folder yang dipilih tidak kosong. Instalasi dapat menghapus data yang ada. Pertimbangkan untuk memilih folder lain."),
         ("Request approval", "Minta persetujuan"),
         ("Forever", "Selamanya"),
+        ("Server mode", ""),
+        ("Self-hosted server (default)", ""),
+        ("Official server (emergency)", ""),
+        ("Custom server", ""),
+        ("Current server", ""),
+        ("server_mode_self_hosted_tip", ""),
+        ("server_mode_official_tip", ""),
+        ("server_mode_overwrite_custom_tip", ""),
     ].iter().cloned().collect();
 }

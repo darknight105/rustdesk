@@ -1823,10 +1823,64 @@ class _NetworkState extends State<_Network> with AutomaticKeepAliveClientMixin {
       preventMouseKeyBuilder(
         block: locked,
         child: Column(children: [
+          serverMode(context),
           network(context),
         ]),
       ),
     ]).marginOnly(bottom: _kListViewBottomMargin);
+  }
+
+  Widget serverMode(BuildContext context) {
+    if (isWeb ||
+        bind.mainGetBuildinOption(key: kOptionHideServerSetting) == 'Y') {
+      return Offstage();
+    }
+    final mode = bind.mainGetCommonSync(key: 'server-mode');
+
+    change(String to) async {
+      if (to == mode) return;
+      if (mode == 'custom') {
+        final ok =
+            await gFFI.dialogManager.show<bool>((setState, close, context) {
+          return CustomAlertDialog(
+            title: Text(translate('Server mode')),
+            content: Text(translate('server_mode_overwrite_custom_tip')),
+            actions: [
+              dialogButton('Cancel',
+                  onPressed: () => close(false), isOutline: true),
+              dialogButton('OK', onPressed: () => close(true)),
+            ],
+            onCancel: () => close(false),
+          );
+        });
+        if (ok != true) return;
+      }
+      if (to == 'builtin' && gFFI.userModel.userName.value.isNotEmpty) {
+        await gFFI.userModel.logOut();
+      }
+      await bind.mainSetCommon(key: 'server-mode', value: to);
+      if (to == 'builtin') {
+        await gFFI.userModel.reset(resetOther: true);
+      }
+      setState(() {});
+    }
+
+    option(String value, String title, String tip) => RadioListTile<String>(
+          value: value,
+          groupValue: mode,
+          onChanged: locked ? null : (_) => change(value),
+          title: Text(translate(title),
+              style: TextStyle(fontSize: _kContentFontSize)),
+          subtitle: Text(translate(tip)),
+          contentPadding: EdgeInsets.symmetric(horizontal: 16),
+        );
+
+    return _Card(title: 'Server mode', children: [
+      option('builtin', 'Self-hosted server (default)',
+          'server_mode_self_hosted_tip'),
+      option('public', 'Official server (emergency)',
+          'server_mode_official_tip'),
+    ]);
   }
 
   Widget network(BuildContext context) {

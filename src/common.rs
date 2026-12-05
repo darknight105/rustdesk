@@ -2608,6 +2608,65 @@ pub fn load_builtin_server_defaults() {
     }
 }
 
+pub const SERVER_MODE_BUILTIN: &str = "builtin";
+pub const SERVER_MODE_PUBLIC: &str = "public";
+const SERVER_MODE_CUSTOM: &str = "custom";
+
+fn server_mode_of(configured_server: &str) -> &'static str {
+    if builtin_server_applies(configured_server) {
+        SERVER_MODE_BUILTIN
+    } else if is_public(configured_server) {
+        SERVER_MODE_PUBLIC
+    } else {
+        SERVER_MODE_CUSTOM
+    }
+}
+
+/// Which server this client is set to: the built-in one, the public one, or one of the user's.
+pub fn server_mode() -> &'static str {
+    server_mode_of(&get_option(BUILTIN_SERVER_KEY))
+}
+
+// The server options as a mode leaves them. An empty one is removed: in the built-in mode the
+// defaults then apply, in the public mode the key and API server become the public ones.
+fn server_mode_options(mode: &str) -> Option<[(&'static str, &'static str); 4]> {
+    let server = match mode {
+        SERVER_MODE_BUILTIN => "",
+        SERVER_MODE_PUBLIC => config::RENDEZVOUS_SERVERS[0],
+        _ => return None,
+    };
+    Some([
+        (BUILTIN_SERVER_KEY, server),
+        ("relay-server", ""),
+        ("api-server", ""),
+        ("key", ""),
+    ])
+}
+
+pub fn set_server_mode(mode: &str) {
+    let Some(changes) = server_mode_options(mode) else {
+        return;
+    };
+    let Ok(mut options) =
+        serde_json::from_str::<HashMap<String, String>>(&crate::ui_interface::get_options())
+    else {
+        return;
+    };
+    for (k, v) in changes {
+        if v.is_empty() {
+            options.remove(k);
+        } else {
+            options.insert(k.to_owned(), v.to_owned());
+        }
+    }
+    if mode == SERVER_MODE_BUILTIN {
+        // A login left from the public server stalls every connection to the self-hosted one.
+        LocalConfig::set_option("access_token".to_owned(), "".to_owned());
+        LocalConfig::set_option("user_info".to_owned(), "".to_owned());
+    }
+    crate::ui_interface::set_options(options);
+}
+
 pub fn load_custom_client() {
     #[cfg(debug_assertions)]
     if let Ok(data) = std::fs::read_to_string("./custom.txt") {
@@ -3255,6 +3314,21 @@ mod tests {
             "updates.example.com"
         )
         .is_err());
+    }
+
+    #[test]
+    fn server_mode_follows_the_configured_id_server() {
+        assert_eq!(server_mode_of(""), SERVER_MODE_BUILTIN);
+        assert_eq!(server_mode_of("rd.ufc-dsr.uk"), SERVER_MODE_BUILTIN);
+        assert_eq!(server_mode_of("rs-ny.rustdesk.com"), SERVER_MODE_PUBLIC);
+        assert_eq!(server_mode_of("hbbs.example.com"), SERVER_MODE_CUSTOM);
+
+        let public = server_mode_options(SERVER_MODE_PUBLIC).unwrap();
+        assert_eq!(server_mode_of(public[0].1), SERVER_MODE_PUBLIC);
+        assert!(public[1..].iter().all(|(_, v)| v.is_empty()));
+        let builtin = server_mode_options(SERVER_MODE_BUILTIN).unwrap();
+        assert!(builtin.iter().all(|(_, v)| v.is_empty()));
+        assert!(server_mode_options(SERVER_MODE_CUSTOM).is_none());
     }
 
     #[test]

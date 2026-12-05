@@ -2068,6 +2068,7 @@ pub async fn set_options(value: HashMap<String, String>) -> ResultType<()> {
         }
     }
     Config::set_options(value);
+    crate::load_builtin_server_defaults();
     Ok(())
 }
 

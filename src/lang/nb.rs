@@ -826,5 +826,13 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("install-directory-not-empty-tip", "Den valgte mappen er ikke tom. Installasjonen kan slette eksisterende data. Vurder å velge en annen mappe."),
         ("Request approval", "Be om godkjenning"),
         ("Forever", "For alltid"),
+        ("Server mode", ""),
+        ("Self-hosted server (default)", ""),
+        ("Official server (emergency)", ""),
+        ("Custom server", ""),
+        ("Current server", ""),
+        ("server_mode_self_hosted_tip", ""),
+        ("server_mode_official_tip", ""),
+        ("server_mode_overwrite_custom_tip", ""),
     ].iter().cloned().collect();
 }

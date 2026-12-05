@@ -826,5 +826,13 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("install-directory-not-empty-tip", "Izabrani direktorijum nije prazan. Instalacija može da obriše postojeće podatke. Razmislite o izboru drugog direktorijuma."),
         ("Request approval", "Zatraži odobrenje"),
         ("Forever", "Zauvek"),
+        ("Server mode", ""),
+        ("Self-hosted server (default)", ""),
+        ("Official server (emergency)", ""),
+        ("Custom server", ""),
+        ("Current server", ""),
+        ("server_mode_self_hosted_tip", ""),
+        ("server_mode_official_tip", ""),
+        ("server_mode_overwrite_custom_tip", ""),
     ].iter().cloned().collect();
 }

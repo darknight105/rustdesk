@@ -826,5 +826,13 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("install-directory-not-empty-tip", "Vybraná složka není prázdná. Instalace může odstranit existující data. Zvažte výběr jiné složky."),
         ("Request approval", "Požádat o schválení"),
         ("Forever", "Navždy"),
+        ("Server mode", ""),
+        ("Self-hosted server (default)", ""),
+        ("Official server (emergency)", ""),
+        ("Custom server", ""),
+        ("Current server", ""),
+        ("server_mode_self_hosted_tip", ""),
+        ("server_mode_official_tip", ""),
+        ("server_mode_overwrite_custom_tip", ""),
     ].iter().cloned().collect();
 }

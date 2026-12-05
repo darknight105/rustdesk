@@ -826,5 +826,13 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("install-directory-not-empty-tip", "پوشه انتخاب‌شده خالی نیست. نصب ممکن است داده‌های موجود را حذف کند. بهتر است پوشه دیگری انتخاب کنید."),
         ("Request approval", "درخواست تأیید"),
         ("Forever", "برای همیشه"),
+        ("Server mode", ""),
+        ("Self-hosted server (default)", ""),
+        ("Official server (emergency)", ""),
+        ("Custom server", ""),
+        ("Current server", ""),
+        ("server_mode_self_hosted_tip", ""),
+        ("server_mode_official_tip", ""),
+        ("server_mode_overwrite_custom_tip", ""),
     ].iter().cloned().collect();
 }

@@ -35,6 +35,7 @@ class OnlineStatusWidget extends StatefulWidget {
 class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
   final _svcStopped = Get.find<RxBool>(tag: 'stop-service');
   final _svcIsUsingPublicServer = true.obs;
+  final _svcServerMode = ''.obs;
   Timer? _updateTimer;
 
   double get em => 14.0;
@@ -129,6 +130,7 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
               width: isIncomingOnly ? 226 : null,
               child: _buildConnStatusMsg(),
             ),
+            _buildServerModeLabel(),
             // stop
             if (!isIncomingOnly) startServiceWidget(),
             // ready && public
@@ -151,6 +153,36 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
             )
           : basicWidget()),
     ).paddingOnly(right: isIncomingOnly ? 8 : 0);
+  }
+
+  Widget _buildServerModeLabel() {
+    final mode = _svcServerMode.value;
+    if (mode.isEmpty) return Offstage();
+    final emergency = mode == 'public';
+    final name = emergency
+        ? 'Official server (emergency)'
+        : mode == 'custom'
+            ? 'Custom server'
+            : 'Self-hosted server (default)';
+    return Flexible(
+      child: Tooltip(
+        message: translate('Current server'),
+        child: Container(
+          padding: EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+          decoration: BoxDecoration(
+            color: emergency ? kColorWarn : null,
+            border: emergency ? null : Border.all(color: Colors.grey),
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: Text(
+            translate(name),
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+                fontSize: em * 0.85, color: emergency ? Colors.black : null),
+          ),
+        ),
+      ).marginOnly(left: em),
+    );
   }
 
   _buildConnStatusMsg() {
@@ -181,6 +213,9 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
       stateGlobal.svcStatus.value = SvcStatus.notReady;
     }
     _svcIsUsingPublicServer.value = await bind.mainIsUsingPublicServer();
+    if (!isWeb) {
+      _svcServerMode.value = bind.mainGetCommonSync(key: 'server-mode');
+    }
     try {
       stateGlobal.videoConnCount.value = status['video_conn_count'] as int;
     } catch (_) {}

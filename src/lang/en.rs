@@ -292,5 +292,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("api_server_empty_tip", "With API Server empty, your custom server defaults to HTTP. Contact your administrator to enable HTTPS."),
         ("android-logs-folder-tip", "Choose Android → media to store log files."),
         ("install-directory-not-empty-tip", "The selected folder is not empty. Installation may delete existing data. Consider choosing a different folder."),
+        ("server_mode_self_hosted_tip", "Company server. Supports Lanes web control and remote assistance. Do not log in to an account."),
+        ("server_mode_official_tip", "Use only when the company server is unavailable. Log in to an official account (Google or GitHub) to control other devices. Connections work only from this app, Lanes web control is unavailable, and the controlled computer must run this build. Switch back to the self-hosted server when done."),
+        ("server_mode_overwrite_custom_tip", "This replaces the custom server settings on this device."),
     ].iter().cloned().collect();
 }

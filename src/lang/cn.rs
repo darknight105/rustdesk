@@ -826,5 +826,13 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("install-directory-not-empty-tip", "所选文件夹不为空。安装可能删除现有数据。建议选择其他文件夹。"),
         ("Request approval", "请求批准"),
         ("Forever", "永久"),
+        ("Server mode", "服务器模式"),
+        ("Self-hosted server (default)", "自建服务器(默认)"),
+        ("Official server (emergency)", "官方服务器(应急)"),
+        ("Custom server", "自定义服务器"),
+        ("Current server", "当前服务器"),
+        ("server_mode_self_hosted_tip", "公司服务器。支持 Lanes 网页控制和远程协助。不要登录账号。"),
+        ("server_mode_official_tip", "仅在公司服务器不可用时使用。需要登录官方账号(Google 或 GitHub)才能控制别人;只能用本软件连接,Lanes 网页控制不可用;被控电脑须装本改版。用完请切回自建。"),
+        ("server_mode_overwrite_custom_tip", "这会替换本机的自定义服务器设置。"),
     ].iter().cloned().collect();
 }
