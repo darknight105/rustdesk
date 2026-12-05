@@ -1067,11 +1067,37 @@ pub fn check_software_update() {
     }
 }
 
+pub const OPTION_UPDATE_SERVER: &str = "update-server";
+const DEFAULT_UPDATE_HOST: &str = "lanes.ufc-dsr.uk";
+
+/// The one host this build takes its updates from. What it serves is installed only when the
+/// update metadata carries a trusted signature, so the option moves the source, not the trust.
+pub(crate) fn update_host() -> String {
+    update_host_from(&Config::get_option(OPTION_UPDATE_SERVER))
+}
+
+fn update_host_from(option: &str) -> String {
+    let plain = option.contains('.')
+        && option.split('.').all(|label| {
+            !label.is_empty() && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        });
+    if plain {
+        option.to_ascii_lowercase()
+    } else {
+        DEFAULT_UPDATE_HOST.to_owned()
+    }
+}
+
 pub(crate) fn release_id_from_update_url(update_url: &str) -> ResultType<String> {
+    release_id_from_update_url_on(update_url, &update_host())
+}
+
+fn release_id_from_update_url_on(update_url: &str, host: &str) -> ResultType<String> {
     let url = url::Url::parse(update_url)?;
-    if url.scheme() != "https" || url.host_str() != Some("github.com") {
+    if url.scheme() != "https" || url.host_str() != Some(host) {
         bail!(
-            "Update URL is not a GitHub HTTPS release URL: {}",
+            "Update URL is not an HTTPS release URL on {}: {}",
+            host,
             update_url
         );
     }
@@ -1097,8 +1123,8 @@ pub(crate) fn release_id_from_update_url(update_url: &str) -> ResultType<String>
     };
     let segments = segments.collect::<Vec<_>>();
     let release_id = match segments.as_slice() {
-        ["rustdesk", "rustdesk", "releases", "tag", release_id] => *release_id,
-        ["rustdesk", "rustdesk", "releases", "tag", release_id, ""] => *release_id,
+        ["rustdesk", "releases", "tag", release_id] => *release_id,
+        ["rustdesk", "releases", "tag", release_id, ""] => *release_id,
         _ => bail!(
             "Update URL is not a RustDesk release tag URL: {}",
             update_url
@@ -1174,25 +1200,24 @@ fn process_software_update_check_response(bytes: Bytes) -> ResultType<()> {
 }
 
 // No need to check `danger_accept_invalid_cert` for now.
-// Because the url is always `https://api.rustdesk.com/version/latest`.
+// Because the url is always on the update host, which serves a public certificate.
 #[tokio::main(flavor = "current_thread")]
 pub async fn do_check_software_update() -> hbb_common::ResultType<()> {
-    let (request, url) =
-        hbb_common::version_check_request(hbb_common::VER_TYPE_RUSTDESK_CLIENT.to_string());
+    let url = format!("https://{}/api/rustdesk/latest", update_host());
     let proxy_conf = Config::get_socks();
     let tls_url = get_url_for_tls(&url, &proxy_conf);
     let tls_type = get_cached_tls_type(tls_url);
     let is_tls_not_cached = tls_type.is_none();
     let tls_type = tls_type.unwrap_or(TlsType::Rustls);
     let client = create_http_client_async(tls_type, false);
-    let latest_release_response: ResultType<_> = match client.post(&url).json(&request).send().await
+    let latest_release_response: ResultType<_> = match client.get(&url).send().await
     {
         Ok(resp) => Ok((tls_type, resp)),
         Err(err) => {
             if is_tls_not_cached && err.is_request() {
                 let tls_type = TlsType::NativeTls;
                 let client = create_http_client_async(tls_type, false);
-                match client.post(&url).json(&request).send().await {
+                match client.get(&url).send().await {
                     Ok(resp) => Ok((tls_type, resp)),
                     Err(err) => Err(err.into()),
                 }
@@ -2555,6 +2580,34 @@ pub fn rustdesk_interval(i: Interval) -> ThrottledInterval {
     ThrottledInterval::new(i)
 }
 
+const BUILTIN_SERVER_KEY: &str = "custom-rendezvous-server";
+const BUILTIN_SERVER: [(&str, &str); 4] = [
+    (BUILTIN_SERVER_KEY, "rd.ufc-dsr.uk"),
+    ("relay-server", "rd.ufc-dsr.uk"),
+    ("api-server", "https://desk.ufc-dsr.uk"),
+    ("key", "Wznh1kgg6pOpHCNaqtsCrPD+EZVRlkhy06hpWEZfne8="),
+];
+
+// The key, relay and API server belong to the built-in ID server: with another ID server
+// configured none of them may apply.
+fn builtin_server_applies(configured_server: &str) -> bool {
+    configured_server.is_empty() || configured_server == BUILTIN_SERVER[0].1
+}
+
+/// Makes the built-in self-hosted server the default of an unconfigured client. These are
+/// defaults, so every option the user has set still wins.
+pub fn load_builtin_server_defaults() {
+    let applies = builtin_server_applies(&Config::get_option(BUILTIN_SERVER_KEY));
+    let mut defaults = config::DEFAULT_SETTINGS.write().unwrap();
+    for (k, v) in BUILTIN_SERVER {
+        if applies {
+            defaults.entry(k.to_owned()).or_insert_with(|| v.to_owned());
+        } else if defaults.get(k).map_or(false, |x| x == v) {
+            defaults.remove(k);
+        }
+    }
+}
+
 pub fn load_custom_client() {
     #[cfg(debug_assertions)]
     if let Ok(data) = std::fs::read_to_string("./custom.txt") {
@@ -3169,34 +3222,70 @@ mod tests {
 
     #[test]
     fn parses_stable_rustdesk_release_url() {
-        let update_url = "https://github.com/rustdesk/rustdesk/releases/tag/v1.4.6";
+        let host = "lanes.ufc-dsr.uk";
+        let update_url = "https://lanes.ufc-dsr.uk/rustdesk/releases/tag/v1.4.6";
 
-        assert_eq!(release_id_from_update_url(update_url).unwrap(), "v1.4.6");
+        assert_eq!(
+            release_id_from_update_url_on(update_url, host).unwrap(),
+            "v1.4.6"
+        );
         assert_eq!(display_version_from_release_id("v1.4.6").unwrap(), "1.4.6");
         assert_eq!(
-            release_id_from_update_url(&format!("{update_url}/")).unwrap(),
+            release_id_from_update_url_on(&format!("{update_url}/"), host).unwrap(),
             "v1.4.6"
         );
     }
 
     #[test]
+    fn updates_come_from_the_configured_host_only() {
+        assert_eq!(update_host_from(""), "lanes.ufc-dsr.uk");
+        assert_eq!(update_host_from("Updates.Example.com"), "updates.example.com");
+        for option in ["https://example.com", "example.com/x", "example.com:8443", "a..b", "x"] {
+            assert_eq!(update_host_from(option), "lanes.ufc-dsr.uk", "{option}");
+        }
+        let official = "https://github.com/rustdesk/rustdesk/releases/tag/v1.4.6";
+        assert!(release_id_from_update_url_on(official, "lanes.ufc-dsr.uk").is_err());
+        assert!(release_id_from_update_url_on(
+            "https://github.com/rustdesk/releases/tag/v1.4.6",
+            "lanes.ufc-dsr.uk"
+        )
+        .is_err());
+        assert!(release_id_from_update_url_on(
+            "https://lanes.ufc-dsr.uk/rustdesk/releases/tag/v1.4.6",
+            "updates.example.com"
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn builtin_server_settings_follow_the_builtin_id_server_only() {
+        assert!(builtin_server_applies(""));
+        assert!(builtin_server_applies("rd.ufc-dsr.uk"));
+        assert!(!builtin_server_applies("hbbs.example.com"));
+        assert!(!builtin_server_applies("rs-ny.rustdesk.com"));
+    }
+
+    #[test]
     fn rejects_untrusted_release_urls_and_unstable_versions() {
         for update_url in [
-            "http://github.com/rustdesk/rustdesk/releases/tag/v1.4.6",
-            "https://github.com:8443/rustdesk/rustdesk/releases/tag/v1.4.6",
-            "https://github.com:443/rustdesk/rustdesk/releases/tag/v1.4.6",
-            "https://user@github.com/rustdesk/rustdesk/releases/tag/v1.4.6",
-            "https://example.com/rustdesk/rustdesk/releases/tag/v1.4.6",
-            "https://github.com/other/rustdesk/releases/tag/v1.4.6",
-            "https://github.com/rustdesk/other/releases/tag/v1.4.6",
-            "https://github.com/rustdesk/rustdesk/releases/download/v1.4.6/rustdesk.exe",
-            "https://github.com/rustdesk/rustdesk/releases/tag/v1.4.6?x=1",
-            "https://github.com/rustdesk/rustdesk/releases/tag/v1.4.6#asset",
-            "https://github.com/rustdesk/rustdesk/releases/tag/v1.4.6/extra",
-            "https://github.com/rustdesk/rustdesk/releases/tag/v1%2F4%2F6",
-            "https://github.com/rustdesk/rustdesk/releases/tag/%2e%2e",
+            "http://lanes.ufc-dsr.uk/rustdesk/releases/tag/v1.4.6",
+            "https://lanes.ufc-dsr.uk:8443/rustdesk/releases/tag/v1.4.6",
+            "https://lanes.ufc-dsr.uk:443/rustdesk/releases/tag/v1.4.6",
+            "https://user@lanes.ufc-dsr.uk/rustdesk/releases/tag/v1.4.6",
+            "https://example.com/rustdesk/releases/tag/v1.4.6",
+            "https://lanes.ufc-dsr.uk/other/releases/tag/v1.4.6",
+            "https://lanes.ufc-dsr.uk/rustdesk/other/tag/v1.4.6",
+            "https://lanes.ufc-dsr.uk/rustdesk/releases/download/v1.4.6/rustdesk.exe",
+            "https://lanes.ufc-dsr.uk/rustdesk/releases/tag/v1.4.6?x=1",
+            "https://lanes.ufc-dsr.uk/rustdesk/releases/tag/v1.4.6#asset",
+            "https://lanes.ufc-dsr.uk/rustdesk/releases/tag/v1.4.6/extra",
+            "https://lanes.ufc-dsr.uk/rustdesk/releases/tag/v1%2F4%2F6",
+            "https://lanes.ufc-dsr.uk/rustdesk/releases/tag/%2e%2e",
         ] {
-            assert!(release_id_from_update_url(update_url).is_err());
+            assert!(
+                release_id_from_update_url_on(update_url, "lanes.ufc-dsr.uk").is_err(),
+                "{update_url}"
+            );
         }
         for release_id in ["v1.4.6-rc1", "nightly", "v9223372036854775807.1.1"] {
             assert!(display_version_from_release_id(release_id).is_err());

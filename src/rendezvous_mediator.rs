@@ -355,6 +355,7 @@ impl RendezvousMediator {
                 && !crate::platform::installing_service()
             {
                 let mut futs = Vec::new();
+                crate::load_builtin_server_defaults();
                 let servers = crate::get_register_servers();
                 // With the public fallback each server is retried on its own: the point of
                 // the fallback is to stay registered there while the self-hosted one fails.
