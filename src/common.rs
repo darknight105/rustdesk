@@ -2674,6 +2674,10 @@ pub fn set_server_mode(mode: &str) {
         LocalConfig::set_option("user_info".to_owned(), "".to_owned());
     }
     crate::ui_interface::set_options(options);
+    if mode == SERVER_MODE_BUILTIN {
+        // The IPC setter reloads the defaults after the UI caches the submitted options.
+        crate::ui_interface::refresh_options();
+    }
 }
 
 pub fn load_custom_client() {
