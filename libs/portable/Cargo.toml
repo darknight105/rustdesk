@@ -1,6 +1,6 @@
 [package]
 name = "rustdesk-portable-packer"
-version = "1.5.302"
+version = "1.5.303"
 edition = "2021"
 description = "RustDesk Remote Desktop"
 
@@ -12,9 +12,10 @@ build = "build.rs"
 brotli = "3.4"
 dirs = "5.0"
 md5 = "0.7"
-winapi = { version = "0.3", features = ["winbase", "libloaderapi"] }
+winapi = { version = "0.3", features = ["winbase", "libloaderapi", "winnls"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
+winreg = "0.11"
 windows = { version = "0.61", features = [
     "Wdk",
     "Wdk_System",

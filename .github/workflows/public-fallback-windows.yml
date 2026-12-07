@@ -44,7 +44,7 @@ env:
   VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
   VCPKG_CMAKE_VERSION: "4.3.0"
   ARMV7_VCPKG_COMMIT_ID: "6f29f12e82a8293156836ad81cc9bf5af41fe836" # 2025.01.13, got "/opt/artifacts/vcpkg/vcpkg: No such file or directory" with latest version
-  VERSION: "1.5.302"
+  VERSION: "1.5.303"
   NDK_VERSION: "r28c"
   #signing keys env variable checks
   ANDROID_SIGNING_KEY: "${{ secrets.ANDROID_SIGNING_KEY }}"
@@ -373,6 +373,7 @@ jobs:
           pushd ./libs/portable
           pip3 install -r requirements.txt
           python3 ./generate.py -f ../../rustdesk/ -o . -e ../../rustdesk/rustdesk.exe
+          cargo test --locked --release -p rustdesk-portable-packer
           popd
           mkdir -p ./SignOutput
           mv ./target/release/rustdesk-portable-packer.exe ./SignOutput/rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.exe
@@ -402,6 +403,22 @@ jobs:
           $msiPlatform = if ('${{ matrix.job.arch }}' -eq 'aarch64') { 'ARM64' } else { 'x64' }
           msbuild msi.sln -p:Configuration=Release -p:Platform=$msiPlatform /p:TargetVersion=Windows10
           $msi = Get-ChildItem ./Package/bin/*/Release/en-us/Package.msi | Select-Object -First 1
+          $installer = New-Object -ComObject WindowsInstaller.Installer
+          $db = $installer.OpenDatabase($msi.FullName, 0)
+          $view = $db.OpenView('SELECT `Action`, `Sequence` FROM `InstallExecuteSequence`')
+          $view.Execute()
+          $rows = @{}
+          while ($row = $view.Fetch()) { $rows[$row.StringData(1)] = $row.IntegerData(2) }
+          $view.Close()
+          # Check the linked order, including WiX's placement of RemoveExistingProducts.
+          $last = 0
+          foreach ($action in 'CaptureService','InstallValidate','InstallInitialize','ServiceRollbackDisabled','RestoreService','InstallExecute','RemoveExistingProducts','TryStopDeleteService','RemoveFiles','InstallFiles','RemoveReplacementService','CreateStartService','RequireRunningService','InstallFinalize') {
+            if ($rows[$action] -le $last) { throw "Missing or misordered MSI action $action ($($rows[$action]))" }
+            $last = $rows[$action]
+            Write-Host "$last $action"
+          }
+          [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($view)
+          [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($db)
           mv $msi.FullName ../../SignOutput/rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.msi
           sha256sum ../../SignOutput/rustdesk-*.msi
 

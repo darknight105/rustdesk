@@ -293,11 +293,12 @@ pub fn core_main() -> Option<CoreMainAction> {
                     Ok(_) => (translate("Installation Successful!".to_string()), None),
                     Err(err) => {
                         println!("Failed with error: {err}");
-                        if err.is::<platform::MsiInstallerRequired>() {
-                            (err.to_string(), Some(CoreMainAction::ExitFailure(err)))
+                        let text = if err.is::<platform::MsiInstallerRequired>() {
+                            err.to_string()
                         } else {
-                            (translate("Installation failed!".to_string()), None)
-                        }
+                            translate("Installation failed!".to_string())
+                        };
+                        (text, Some(CoreMainAction::ExitFailure(err)))
                     }
                 };
                 Toast::new(Toast::POWERSHELL_APP_ID)
@@ -414,7 +415,8 @@ pub fn core_main() -> Option<CoreMainAction> {
             }
             return None;
         } else if args[0] == "--import-config" {
-            if args.len() == 2 {
+            let seed_service = cfg!(windows) && args.get(2).map(String::as_str) == Some("--seed-service");
+            if args.len() == 2 || (args.len() == 3 && seed_service) {
                 let filepath;
                 let path = std::path::Path::new(&args[1]);
                 if !path.is_absolute() {
@@ -424,7 +426,7 @@ pub fn core_main() -> Option<CoreMainAction> {
                 } else {
                     filepath = path.to_str().unwrap().to_string();
                 }
-                import_config(&filepath);
+                import_config(&filepath, seed_service);
             }
             return None;
         } else if args[0] == "--password" {
@@ -729,7 +731,61 @@ pub fn core_main() -> Option<CoreMainAction> {
     return Some(CoreMainAction::StartUi(args));
 }
 
-fn import_config(path: &str) {
+fn seed_service_identity(
+    path: &std::path::Path,
+    config: &config::Config,
+) -> hbb_common::ResultType<()> {
+    use std::io::{ErrorKind, Write};
+    // The service owns an existing identity, even when the user's file is newer.
+    if path.try_exists()? {
+        return Ok(());
+    }
+    let directory = path
+        .parent()
+        .ok_or_else(|| hbb_common::anyhow::anyhow!("Missing config directory"))?;
+    std::fs::create_dir_all(directory)?;
+    let mut staged = tempfile::NamedTempFile::new_in(directory)?;
+    staged.write_all(hbb_common::toml::to_string(config)?.as_bytes())?;
+    staged.as_file().sync_all()?;
+    match staged.persist_noclobber(path) {
+        Ok(_) => Ok(()),
+        Err(err) if err.error.kind() == ErrorKind::AlreadyExists => Ok(()),
+        Err(err) => Err(err.error.into()),
+    }
+}
+
+#[cfg(test)]
+mod install_config_tests {
+    use super::*;
+
+    #[test]
+    fn installer_seeds_identity_once_and_preserves_service_credentials() {
+        use hbb_common::{config::Config, toml};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config").join("example.toml");
+        let original: Config = toml::from_str(
+            r#"enc_id = "fixture-id"
+    password = "fixture-storage"
+    salt = "fixture-salt"
+    key_pair = [[1], [2]]"#,
+        )
+        .unwrap();
+        assert!(!original.is_empty());
+        seed_service_identity(&path, &original).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        let stored: Config = toml::from_str(std::str::from_utf8(&bytes).unwrap()).unwrap();
+        assert!(stored == original);
+        let other: Config = toml::from_str(
+            r#"id = "different"
+    key_pair = [[3], [4]]"#,
+        )
+        .unwrap();
+        seed_service_identity(&path, &other).unwrap();
+        assert!(std::fs::read(path).unwrap() == bytes);
+    }
+}
+
+fn import_config(path: &str, seed_service: bool) {
     use hbb_common::{config::*, get_exe_time, get_modified_time};
     let path2 = path.replace(".toml", "2.toml");
     let path2 = std::path::Path::new(&path2);
@@ -740,12 +796,18 @@ fn import_config(path: &str) {
         log::info!("Empty source config, skipped");
         return;
     }
-    if get_modified_time(&path) > get_modified_time(&Config::file())
+    let identity_path = Config::file();
+    let result = if seed_service {
+        seed_service_identity(&identity_path, &config)
+    } else if get_modified_time(&path) > get_modified_time(&identity_path)
         && get_modified_time(&path) < get_exe_time()
     {
-        if store_path(Config::file(), config).is_err() {
-            log::info!("config written");
-        }
+        store_path(identity_path, config)
+    } else {
+        Ok(())
+    };
+    if let Err(err) = result {
+        log::error!("Failed to import identity configuration: {err}");
     }
     let config2: Config2 = load_path(path2.into());
     if get_modified_time(&path2) > get_modified_time(&Config2::file()) {

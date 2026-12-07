@@ -1841,6 +1841,17 @@ pub fn run_before_uninstall() -> ResultType<()> {
     run_cmds(get_before_uninstall(true)?, true, "before_install")
 }
 
+fn install_pid_filters(child: u32, wrapper: Option<&str>) -> String {
+    let mut filters = format!(" /FI \"PID ne {child}\"");
+    if let Some(pid) = wrapper
+        .and_then(|s| s.parse::<u32>().ok())
+        .filter(|pid| *pid != 0)
+    {
+        filters.push_str(&format!(" /FI \"PID ne {pid}\""));
+    }
+    filters
+}
+
 fn get_before_uninstall(kill_self: bool) -> ResultType<String> {
     let app_name = crate::get_app_name();
     let (_, _, _, exe) = get_install_info();
@@ -1849,7 +1860,10 @@ fn get_before_uninstall(kill_self: bool) -> ResultType<String> {
     let filter = if kill_self {
         "".to_string()
     } else {
-        format!(" /FI \"PID ne {}\"", get_current_pid())
+        install_pid_filters(
+            get_current_pid(),
+            std::env::var("RUSTDESK_WAITING_INSTALLER_PID").ok().as_deref(),
+        )
     };
     Ok(format!(
         "
@@ -4081,7 +4095,7 @@ fn get_import_config(exe: &str) -> String {
     format!("
 sc stop {app_name}
 sc delete {app_name}
-sc create {app_name} binpath= \"\\\"{exe}\\\" --import-config \\\"{config_path}\\\"\" start= auto DisplayName= \"{app_name} Service\"
+sc create {app_name} binpath= \"\\\"{exe}\\\" --import-config \\\"{config_path}\\\" --seed-service\" start= auto DisplayName= \"{app_name} Service\"
 sc start {app_name}
 sc stop {app_name}
 sc delete {app_name}
@@ -4896,6 +4910,17 @@ pub(super) fn get_pids_with_first_arg_by_wmic<S1: AsRef<str>, S2: AsRef<str>>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn install_taskkill_spares_child_and_waiting_wrapper() {
+        assert_eq!(
+            install_pid_filters(13, Some("42")),
+            r#" /FI "PID ne 13" /FI "PID ne 42""#
+        );
+        for arg in [None, Some("0"), Some("42 & exit")] {
+            assert_eq!(install_pid_filters(13, arg), r#" /FI "PID ne 13""#);
+        }
+    }
 
     #[test]
     fn vbs_files_use_utf16le_with_bom_and_crlf() {

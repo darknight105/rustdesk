@@ -20,7 +20,7 @@ use hbb_common::{
     config::{self, use_ws, Config, LocalConfig, CONNECT_TIMEOUT, READ_TIMEOUT, RENDEZVOUS_PORT},
     futures::future::join_all,
     futures_util::future::poll_fn,
-    get_version_number, log,
+    log,
     protobuf::{Enum, Message as _},
     rendezvous_proto::*,
     socket_client,
@@ -1153,22 +1153,35 @@ pub(crate) fn url_has_explicit_port(raw_url: &str) -> bool {
     host_port.rsplit_once(':').is_some()
 }
 
+fn release_version(release_id: &str) -> ResultType<(u16, u16, u16)> {
+    let mut parts = release_id
+        .strip_prefix('v')
+        .unwrap_or(release_id)
+        .split('.');
+    let mut next = || {
+        parts
+            .next()
+            .filter(|s| s.bytes().all(|b| b.is_ascii_digit()))
+            .and_then(|s| s.parse::<u16>().ok())
+    };
+    if let (Some(major), Some(minor), Some(patch), None) = (next(), next(), next(), parts.next()) {
+        if (major, minor, patch) != (0, 0, 0) {
+            return Ok((major, minor, patch));
+        }
+    }
+    bail!("Release id is not a stable display version: {}", release_id)
+}
+
 pub(crate) fn display_version_from_release_id(release_id: &str) -> ResultType<String> {
-    let display_version = release_id.strip_prefix('v').unwrap_or(release_id);
-    let segments = display_version.split('.').collect::<Vec<_>>();
-    if segments.len() != 3
-        || segments.iter().any(|segment| {
-            segment.is_empty()
-                || !segment.chars().all(|c| c.is_ascii_digit())
-                || segment.parse::<u16>().is_err()
-        })
-    {
-        bail!("Release id is not a stable display version: {}", release_id);
-    }
-    if get_version_number(display_version) <= 0 {
-        bail!("Release id has invalid display version: {}", release_id);
-    }
-    Ok(display_version.to_owned())
+    release_version(release_id)?;
+    Ok(release_id
+        .strip_prefix('v')
+        .unwrap_or(release_id)
+        .to_owned())
+}
+
+fn should_offer_release(release_id: &str, installed: &str) -> ResultType<bool> {
+    Ok(release_version(release_id)? > release_version(installed)?)
 }
 
 fn clear_software_update_url() {
@@ -1180,9 +1193,8 @@ fn process_software_update_check_response(bytes: Bytes) -> ResultType<()> {
     let resp: hbb_common::VersionCheckResponse = serde_json::from_slice(&bytes)?;
     let response_url = resp.url;
     let release_id = release_id_from_update_url(&response_url)?;
-    let latest_release_version = display_version_from_release_id(&release_id)?;
 
-    if get_version_number(&latest_release_version) > get_version_number(crate::VERSION) {
+    if should_offer_release(&release_id, crate::VERSION)? {
         #[cfg(feature = "flutter")]
         {
             let mut m = HashMap::new();
@@ -3289,6 +3301,19 @@ mod tests {
         let too_long = "a".repeat(129);
         for uuid in ["", "\r\nPING\r\n", "a b", "a\0", too_long.as_str()] {
             assert!(check_relay_uuid(uuid).is_err(), "accepted {uuid:?}");
+        }
+    }
+
+    #[test]
+    fn lanes_offers_only_newer_three_part_releases() {
+        for (candidate, installed, offered) in [
+            ("v1.6.0", "1.5.302", true),
+            ("v1.5.303", "1.5.302", true),
+            ("v1.5.302", "1.5.302", false),
+            ("v2.0.0", "1.99.999", true),
+            ("v1.5.302", "1.6.0", false),
+        ] {
+            assert_eq!(should_offer_release(candidate, installed).unwrap(), offered);
         }
     }
 

@@ -229,6 +229,59 @@ fn is_windows_7() -> bool {
     false
 }
 
+#[cfg(any(windows, test))]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum InstallMode {
+    Silent,
+    Gui,
+}
+
+#[cfg(any(windows, test))]
+fn install_mode(args: &[String], click_setup: bool) -> Option<InstallMode> {
+    // core_main handles connection commands and --noinstall before CLI dispatch.
+    if args.iter().any(|arg| {
+        matches!(
+            arg.as_str(),
+            "--noinstall"
+                | "--connect"
+                | "--play"
+                | "--file-transfer"
+                | "--view-camera"
+                | "--port-forward"
+                | "--terminal"
+                | "--terminal-admin"
+                | "--rdp"
+        )
+    }) {
+        return None;
+    }
+    let command = args.iter().map(String::as_str).find(|arg| {
+        !matches!(
+            *arg,
+            "--no-server" | "--quick_support" | "--elevate" | "--run-as-system"
+        )
+    });
+    match command {
+        Some("--silent-install") => Some(InstallMode::Silent),
+        Some("--install") => Some(InstallMode::Gui),
+        None if click_setup => Some(InstallMode::Gui),
+        _ => None,
+    }
+}
+
+#[cfg(any(windows, test))]
+fn refused_install(
+    mode: Option<InstallMode>,
+    gui_policy_in_payload: bool,
+    msi_installed: impl FnOnce() -> std::io::Result<bool>,
+) -> std::io::Result<Option<InstallMode>> {
+    match mode {
+        Some(InstallMode::Gui) if gui_policy_in_payload => Ok(None),
+        Some(mode) if msi_installed()? => Ok(Some(mode)),
+        _ => Ok(None),
+    }
+}
+
 fn execute(path: PathBuf, args: Vec<String>, _ui: bool) {
     println!("executing {}", path.display());
     // setup env
@@ -257,7 +310,8 @@ fn execute(path: PathBuf, args: Vec<String>, _ui: bool) {
             .stderr(Stdio::inherit());
     }
     #[cfg(windows)]
-    if args.first().is_some_and(|arg| arg == "--silent-install") {
+    if install_mode(&args, false) == Some(InstallMode::Silent) {
+        cmd.env("RUSTDESK_WAITING_INSTALLER_PID", std::process::id().to_string());
         match cmd.status() {
             Ok(status) => std::process::exit(status.code().unwrap_or(1)),
             Err(err) => {
@@ -308,10 +362,31 @@ fn main() -> Result<(), String> {
 
     let mut ui = false;
     let reader = BinaryReader::new()?;
+    #[cfg(windows)]
+    let mode = install_mode(&args, click_setup);
+    #[cfg(windows)]
+    // Signed custom settings can turn --install into an ordinary portable launch.
+    let gui_policy_in_payload = mode == Some(InstallMode::Gui)
+        && reader.files.iter().any(|f| normalize_path(&f.path) == "custom.txt");
+    #[cfg(windows)]
+    if let Some(refused) = refused_install(mode, gui_policy_in_payload, || {
+        win::msi_installed(&app_dir_name(&reader.exe))
+    }).map_err(|err| format!("Cannot check MSI installation: {err}"))?
+    {
+        let message = win::msi_required_message();
+        if refused == InstallMode::Gui {
+            native_windows_gui::simple_message(&app_dir_name(&reader.exe), message);
+        }
+        return Err(message.to_owned());
+    }
+    #[cfg(windows)]
+    let clear = click_setup || mode == Some(InstallMode::Silent);
+    #[cfg(not(windows))]
+    let clear = click_setup || args.iter().any(|arg| arg == "--silent-install");
     if let Some(exe) = setup(
         reader,
         None,
-        click_setup || args.contains(&"--silent-install".to_owned()),
+        clear,
         &args,
         &mut ui,
     ) {
@@ -321,6 +396,8 @@ fn main() -> Result<(), String> {
             args = vec!["--quick_support".to_owned()];
         }
         execute(exe, args, ui);
+    } else {
+        return Err("Could not prepare the portable application directory".to_owned());
     }
     Ok(())
 }
@@ -332,6 +409,68 @@ mod win {
     // Used for privacy mode(magnifier impl).
     pub const RUNTIME_BROKER_EXE: &'static str = "C:\\Windows\\System32\\RuntimeBroker.exe";
     pub const WIN_TOPMOST_INJECTED_PROCESS_EXE: &'static str = "RuntimeBroker_rustdesk.exe";
+
+    pub(super) fn msi_installed(product: &str) -> std::io::Result<bool> {
+        use winreg::{enums::*, RegKey};
+        let machine = RegKey::predef(HKEY_LOCAL_MACHINE);
+        msi_marker_in_views(product, |key, view| {
+            match machine
+                .open_subkey_with_flags(key, KEY_QUERY_VALUE | view)
+                .and_then(|key| key.get_value::<u32, _>("WindowsInstaller"))
+            {
+                Ok(value) => Ok(Some(value)),
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                Err(err) => Err(err),
+            }
+        })
+    }
+
+    fn msi_marker_in_views(
+        product: &str,
+        mut read: impl FnMut(&str, u32) -> std::io::Result<Option<u32>>,
+    ) -> std::io::Result<bool> {
+        use winreg::enums::{KEY_WOW64_32KEY, KEY_WOW64_64KEY};
+        let uninstall = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
+        let keys = [
+            format!(r"Software\{product}\InstallState\{product}"),
+            format!(r"{uninstall}\{{54E86BC2-6C85-41F3-A9EB-1A94AC9B1F93}}_is1"),
+            format!(r"{uninstall}\{product}"),
+        ];
+        for key in keys {
+            for view in [KEY_WOW64_64KEY, KEY_WOW64_32KEY] {
+                if read(&key, view)? == Some(1) {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    #[test]
+    fn recognizes_current_and_legacy_msi_markers_in_either_view() {
+        use winreg::enums::{KEY_WOW64_32KEY, KEY_WOW64_64KEY};
+        for view in [KEY_WOW64_64KEY, KEY_WOW64_32KEY] {
+            for suffix in [
+                r"\example\InstallState\example",
+                r"\Uninstall\example",
+                r"\Uninstall\{54E86BC2-6C85-41F3-A9EB-1A94AC9B1F93}_is1",
+            ] {
+                assert!(msi_marker_in_views("example", |key, v| Ok((v == view
+                    && key.ends_with(suffix))
+                .then_some(1)))
+                .unwrap());
+            }
+        }
+        assert!(!msi_marker_in_views("example", |_, _| Ok(Some(0))).unwrap());
+    }
+
+    pub(super) fn msi_required_message() -> &'static str {
+        if unsafe { winapi::um::winnls::GetUserDefaultUILanguage() } & 0x3ff == 4 {
+            "这台电脑已通过 MSI 安装。请运行 .msi 文件升级。"
+        } else {
+            "This PC already uses the MSI installation. Run the .msi file to upgrade."
+        }
+    }
 
     pub(super) fn schedule_verified_update_cleanup() -> std::io::Result<()> {
         use windows::{
@@ -392,6 +531,55 @@ mod win {
 #[cfg(test)]
 mod meta_tests {
     use super::*;
+
+    #[test]
+    fn refuses_msi_installs_before_unpacking_and_skips_probe_for_other_commands() {
+        assert_eq!(refused_install(Some(InstallMode::Gui), true,
+            || panic!("custom GUI policy is interpreted by the payload")).unwrap(), None);
+        for mode in [InstallMode::Gui, InstallMode::Silent] {
+            assert_eq!(
+                refused_install(Some(mode), false, || Ok(true)).unwrap(),
+                Some(mode)
+            );
+            assert_eq!(refused_install(Some(mode), false, || Ok(false)).unwrap(), None);
+        }
+        assert_eq!(
+            refused_install(None, false, || panic!("non-install probed the registry")).unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn distinguishes_installs_from_app_launches_and_updates() {
+        let mode = |args: &[&str], click| {
+            install_mode(
+                &args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>(),
+                click,
+            )
+        };
+        assert_eq!(
+            mode(&["--no-server", "--silent-install"], false),
+            Some(InstallMode::Silent)
+        );
+        assert_eq!(
+            mode(&["--silent-install", "--debug"], false),
+            Some(InstallMode::Silent)
+        );
+        assert_eq!(
+            mode(&["--no-server", "--install"], false),
+            Some(InstallMode::Gui)
+        );
+        assert_eq!(mode(&[], true), Some(InstallMode::Gui));
+        for args in [
+            vec![],
+            vec!["--update"],
+            vec!["--update", "--silent-install"],
+            vec!["--silent-install", "--noinstall"],
+            vec!["--connect", "--silent-install"],
+        ] {
+            assert_eq!(mode(&args, false), None);
+        }
+    }
 
     #[test]
     fn resolve_within_rejects_paths_that_escape() {
