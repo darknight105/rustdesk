@@ -33,9 +33,7 @@
 			Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED AND (APP_WINDOWS_INSTALLER=&quot;#0&quot; OR APP_WINDOWS_INSTALLER32=&quot;#0&quot;)" />
 
 		<InstallExecuteSequence>
-			<!-- Record rollback and stop the service before the old MSI can remove files or registration.
-			     Payload script generation starts later, at ProcessComponents (1600). -->
-			<InstallExecute Sequence="1520" />
+			<InstallExecute After="RemoveExistingProducts" />
 
 			<!--Only do InstallValidate if is not Uninstall-->
 			<!--<InstallValidate Condition="NOT (Installed AND REMOVE AND NOT UPGRADINGPRODUCTCODE )" />-->
@@ -44,7 +42,7 @@
 
 		</InstallExecuteSequence>
 
-		<MajorUpgrade DowngradeErrorMessage="!(loc.DowngradeError)" Schedule="afterInstallExecute" AllowSameVersionUpgrades="yes" />
+		<MajorUpgrade DowngradeErrorMessage="!(loc.DowngradeError)" Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes" />
 
 		<Feature Id="App" Level="1" AllowAdvertise="no" Display="expand" Title="!(loc.F_App)" Description="!(loc.F_App_Desc)" AllowAbsent="no">
 			<ComponentGroupRef Id="Components" />

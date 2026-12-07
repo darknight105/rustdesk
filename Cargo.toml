@@ -274,7 +274,6 @@ hbb_common = { path = "libs/hbb_common" }
 os-version = "0.2"
 
 [dev-dependencies]
-tempfile = "3"
 hound = "3.5"
 docopt = "1.1"
 tokio = { version = "1.44", features = ["test-util"] }

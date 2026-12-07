@@ -389,14 +389,7 @@ jobs:
 
       - name: Check EXE migration before building the MSI
         if: env.UPLOAD_ARTIFACT == 'true'
-        run: |
-          python res/msi/test_exe_migration.py
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $vs = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products * -requires Microsoft.Component.MSBuild -property installationPath
-          & "$vs/Common7/Tools/Launch-VsDevShell.ps1" -SkipAutomaticLocation -Arch $env:PROCESSOR_ARCHITECTURE -HostArch $env:PROCESSOR_ARCHITECTURE
-          cl /nologo /EHsc /std:c++14 res/msi/test_service_plan.cpp "/Fo$env:RUNNER_TEMP/service-test.obj" "/Fe$env:RUNNER_TEMP/service-test.exe"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          & "$env:RUNNER_TEMP/service-test.exe"
+        run: python res/msi/test_exe_migration.py
 
       - name: Build msi
         # Builds the MSI for the matrix arch. res/msi (WiX v4 + native CustomActions) carries
@@ -410,8 +403,6 @@ jobs:
           $msiPlatform = if ('${{ matrix.job.arch }}' -eq 'aarch64') { 'ARM64' } else { 'x64' }
           msbuild msi.sln -p:Configuration=Release -p:Platform=$msiPlatform /p:TargetVersion=Windows10
           $msi = Get-ChildItem ./Package/bin/*/Release/en-us/Package.msi | Select-Object -First 1
-          & "$env:RUNNER_TEMP/service-test.exe" $msi.FullName
-          if ($LASTEXITCODE) { throw "Linked MSI service scenarios failed" }
           $installer = New-Object -ComObject WindowsInstaller.Installer
           $db = $installer.OpenDatabase($msi.FullName, 0)
           $tables = @{actions = @{}; sequence = @{}}

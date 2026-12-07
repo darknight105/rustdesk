@@ -6,7 +6,9 @@
 
 		<Property Id="AddRemovePropertiesFile" Value="1" />
 
-		<Property Id="STOP_SERVICE" Secure="yes" />
+		<!--STOP_SERVICE is set to 'Y'. Because the config value may be empty or 'Y'-->
+		<Property Id="STOP_SERVICE" Value="&apos;Y&apos;" />
+
 		<Property Id="LAUNCH_TRAY_APP" Value="Y" />
 
 		<!--

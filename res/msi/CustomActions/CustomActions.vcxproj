@@ -102,8 +102,9 @@
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Create</PrecompiledHeader>
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|ARM64'">Create</PrecompiledHeader>
     </ClCompile>
+    <ClCompile Include="ReadConfig.cpp" />
     <ClCompile Include="RemotePrinter.cpp" />
-    <ClCompile Include="ServiceTransaction.cpp" />
+    <ClCompile Include="ServiceUtils.cpp" />
   </ItemGroup>
   <ItemGroup>
     <None Include="CustomActions.def" />

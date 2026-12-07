@@ -5,12 +5,11 @@ EXPORTS
     RemoveRuntimeGeneratedFiles
     TerminateProcesses
     AddFirewallRules
-    CaptureService
-    RestoreService
-    StopServiceForSetup
+    SetPropertyIsServiceRunning
+    TryStopDeleteService
     CreateStartService
-    CheckServiceForTray
     TryDeleteStartupShortcut
+    SetPropertyFromConfig
     AddRegSoftwareSASGeneration
     RemoveAmyuniIdd
     InstallPrinter

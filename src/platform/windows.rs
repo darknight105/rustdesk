@@ -1814,7 +1814,7 @@ copy /Y \"{tmp_path}\\Uninstall {app_name}.lnk\" \"{path}\\\"
         sleep = if debug { "timeout 300" } else { "" },
         dels = if debug { "" } else { &dels },
         copy_exe = copy_exe_cmd(&src_exe, &exe, &path)?,
-        import_config = get_import_config(&exe, false),
+        import_config = get_import_config(&exe),
     );
     run_cmds(
         InstallCommands {
@@ -3401,10 +3401,6 @@ pub fn uninstall_service(show_new_window: bool, _: bool) -> bool {
             return true;
         }
     };
-    // Publish the preference while the service can still persist its own Config2.
-    if is_self_service_running() {
-        crate::ipc::set_option("stop-service", "Y");
-    }
     Config::set_option("stop-service".into(), "Y".into());
     let cmds = format!(
         "
@@ -3418,9 +3414,6 @@ pub fn uninstall_service(show_new_window: bool, _: bool) -> bool {
         broker_exe = WIN_TOPMOST_INJECTED_PROCESS_EXE,
     );
     if let Err(err) = run_cmds(cmds, false, "uninstall") {
-        if is_self_service_running() {
-            crate::ipc::set_option("stop-service", "");
-        }
         Config::set_option("stop-service".into(), "".into());
         log::debug!("{err}");
         return true;
@@ -3456,7 +3449,7 @@ copy /Y \"%RUSTDESK_OUTPUT_DIR%\\{app_name} Tray.lnk\" \"%PROGRAMDATA%\\Microsof
 {import_config}
 {create_service}
     ",
-        import_config = get_import_config(exe, true),
+        import_config = get_import_config(exe),
         create_service = service_control_command("create-service-with-rollback", exe, false)?,
     );
     Ok(InstallCommands {
@@ -4089,25 +4082,20 @@ fn service_control_command(operation: &str, exe: &str, installed_now: bool) -> R
     ))
 }
 
-fn get_import_config(exe: &str, starting_service: bool) -> String {
+fn get_import_config(exe: &str) -> String {
     // --import-config does not register a service dispatcher, so SCM can report
     // a start failure even when import runs. Preserve this legacy contract for
     // older installed executables.
     if config::is_outgoing_only() {
         return "".to_string();
     }
-    let command = if starting_service && is_cur_exe_the_installed() {
-        "--import-service-config"
-    } else {
-        "--import-config"
-    };
     let exe = escape_nested_cmd_ampersands(exe);
     let config_path = Config::file();
     let config_path = escape_nested_cmd_ampersands(config_path.to_str().unwrap_or(""));
     format!("
 sc stop {app_name}
 sc delete {app_name}
-sc create {app_name} binpath= \"\\\"{exe}\\\" {command} \\\"{config_path}\\\"\" start= auto DisplayName= \"{app_name} Service\"
+sc create {app_name} binpath= \"\\\"{exe}\\\" --import-config \\\"{config_path}\\\"\" start= auto DisplayName= \"{app_name} Service\"
 sc start {app_name}
 sc stop {app_name}
 sc delete {app_name}

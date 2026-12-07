@@ -414,9 +414,7 @@ pub fn core_main() -> Option<CoreMainAction> {
                 hbb_common::allow_err!(handler.join());
             }
             return None;
-        } else if args[0] == "--import-config"
-            || (cfg!(windows) && args[0] == "--import-service-config")
-        {
+        } else if args[0] == "--import-config" {
             if args.len() == 2 {
                 let filepath;
                 let path = std::path::Path::new(&args[1]);
@@ -427,7 +425,7 @@ pub fn core_main() -> Option<CoreMainAction> {
                 } else {
                     filepath = path.to_str().unwrap().to_string();
                 }
-                import_config(&filepath, args[0] == "--import-service-config");
+                import_config(&filepath);
             }
             return None;
         } else if args[0] == "--password" {
@@ -732,21 +730,7 @@ pub fn core_main() -> Option<CoreMainAction> {
     return Some(CoreMainAction::StartUi(args));
 }
 
-fn import_config(path: &str, starting_service: bool) {
-    import_config_at(
-        path,
-        starting_service,
-        config::Config::file(),
-        config::Config2::file(),
-    );
-}
-
-pub(crate) fn import_config_at(
-    path: &str,
-    starting_service: bool,
-    identity_path: std::path::PathBuf,
-    settings_path: std::path::PathBuf,
-) {
+fn import_config(path: &str) {
     use hbb_common::{config::*, get_exe_time, get_modified_time};
     let path2 = path.replace(".toml", "2.toml");
     let path2 = std::path::Path::new(&path2);
@@ -757,16 +741,16 @@ pub(crate) fn import_config_at(
         log::info!("Empty source config, skipped");
         return;
     }
-    let edited = get_modified_time(path);
-    // The explicit GUI handoff can follow an edit made after the exe was installed.
-    if edited > get_modified_time(&identity_path) && (starting_service || edited < get_exe_time()) {
-        if let Err(err) = store_path(identity_path, config) {
-            log::error!("Failed to import identity configuration: {err}");
+    if get_modified_time(&path) > get_modified_time(&Config::file())
+        && get_modified_time(&path) < get_exe_time()
+    {
+        if store_path(Config::file(), config).is_err() {
+            log::info!("config written");
         }
     }
     let config2: Config2 = load_path(path2.into());
-    if get_modified_time(&path2) > get_modified_time(&settings_path) {
-        if store_path(settings_path, config2).is_err() {
+    if get_modified_time(&path2) > get_modified_time(&Config2::file()) {
+        if store_path(Config2::file(), config2).is_err() {
             log::info!("config2 written");
         }
     }

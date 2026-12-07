@@ -10,47 +10,45 @@ LEGACY_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\$(var.Product
 VIEWS = (("64", "APP_WINDOWS_INSTALLER"), ("32", "APP_WINDOWS_INSTALLER32"))
 EXE_MARKER = 'APP_WINDOWS_INSTALLER="#0" OR APP_WINDOWS_INSTALLER32="#0"'
 
-# Windows Installer CustomAction.Type values. Checked DLL=1; deferred=0x400;
-# rollback=0x100; system context=0x800; hidden data=0x2000; ignore result=0x40.
-OWN = "NOT UPGRADINGPRODUCTCODE"
-APPLY = 'NOT (REMOVE~="ALL") AND ' + OWN
-STOPPED = 'TrayServiceState="stopped"'
+# Windows Installer types: DLL=1, set property=51, ignore result=0x40,
+# deferred=0x400, system context=0x800.
 DLL = "Custom_Actions_Dll"
-# (Type, Source, Target). The DLL entry is an independent expectation, including
-# the rollback row that intentionally uses the same native stop function.
+STOPPED = "STOP_SERVICE=\"'Y'\""
+START = '(NOT (Installed AND REMOVE AND NOT UPGRADINGPRODUCTCODE)) AND (NOT ' + STOPPED + ') AND (NOT CC_CONNECTION_TYPE="outgoing")'
+# (Type, Source, Target) as stored in the CustomAction table.
 SERVICE_ACTIONS = {
-    "CaptureService": (1, DLL, "CaptureService"),
-    "RestoreService": (11521, DLL, "RestoreService"),
-    "StopServiceForSetup": (3073, DLL, "StopServiceForSetup"),
-    "UndoServiceStart": (3329, DLL, "StopServiceForSetup"),
-    "CreateStartService": (3073, DLL, "CreateStartService"),
-    "CheckServiceForTray": (65, DLL, "CheckServiceForTray"),
+    "TryStopDeleteService": (3137, DLL, "TryStopDeleteService"),
+    "CreateStartService": (3137, DLL, "CreateStartService"),
+    "SetPropertyIsServiceRunning": (65, DLL, "SetPropertyIsServiceRunning"),
+    "SetPropertyServiceStop": (65, DLL, "SetPropertyFromConfig"),
     "TryDeleteStartupShortcut": (65, DLL, "TryDeleteStartupShortcut"),
-    "StopServiceForSetup.SetParam": (51, "StopServiceForSetup", "$(var.Product)|[REMOVE]"),
-    "UndoServiceStart.SetParam": (51, "UndoServiceStart", "$(var.Product)|[UndoServiceRemove]"),
-    "CreateStartService.SetParam": (51, "CreateStartService",
-        '$(var.Product)|[PriorServiceState]|[ServiceStartPolicy]|"[INSTALLFOLDER_INNER]$(var.Product).exe" --service'),
+    "TryStopDeleteService.SetParam": (51, "TryStopDeleteService", "$(var.Product)"),
+    "CreateStartService.SetParam": (51, "CreateStartService", '$(var.Product);"[INSTALLFOLDER_INNER]$(var.Product).exe" --service'),
+    "SetPropertyIsServiceRunning.SetParam.AppName": (51, "AppName", "$(var.Product)"),
+    "SetPropertyIsServiceRunning.SetParam.PropertyName": (51, "PropertyName", "STOP_SERVICE"),
+    "SetPropertyServiceStop.SetParam.ConfigFile": (51, "ConfigFile", r"[AppDataFolder]$(var.Product)\config\$(var.Product)2.toml"),
+    "SetPropertyServiceStop.SetParam.ConfigKey": (51, "ConfigKey", "stop-service"),
+    "SetPropertyServiceStop.SetParam.PropertyName": (51, "PropertyName", "STOP_SERVICE"),
     "TryDeleteStartupShortcut.SetParam": (51, "ShortcutName", "$(var.Product) Tray"),
-    "ServiceRollbackDisabled": (19, "", "!(loc.ServiceRollbackDisabled)"),
 }
-# Position constraint and condition in the execute sequence.
+# WiX position constraint and condition in InstallExecuteSequence.
 SERVICE_SEQUENCE = {
-    "CaptureService": ("Before", "InstallValidate", OWN),
-    "ServiceRollbackDisabled": ("Before", "RestoreService", "RestoreService AND RollbackDisabled"),
-    "RestoreService": ("Sequence", "1510", "RestoreService"),
-    "StopServiceForSetup.SetParam": ("Before", "StopServiceForSetup", OWN),
-    "StopServiceForSetup": ("Sequence", "1515", OWN),
-    "UndoServiceStart.SetParam": ("Before", "UndoServiceStart", APPLY),
-    "UndoServiceStart": ("Before", "CreateStartService", APPLY),
-    "CreateStartService.SetParam": ("Before", "CreateStartService", APPLY),
-    "CreateStartService": ("Before", "InstallFinalize", APPLY),
-    "CheckServiceForTray": ("After", "InstallFinalize", APPLY),
-    "TryDeleteStartupShortcut.SetParam": ("After", "CheckServiceForTray", STOPPED),
-    "TryDeleteStartupShortcut": ("After", "TryDeleteStartupShortcut.SetParam", STOPPED),
+    "SetPropertyIsServiceRunning": ("After", "InstallInitialize", "Installed"),
+    "SetPropertyIsServiceRunning.SetParam.AppName": ("Before", "SetPropertyIsServiceRunning", "Installed"),
+    "SetPropertyIsServiceRunning.SetParam.PropertyName": ("Before", "SetPropertyIsServiceRunning", "Installed"),
+    "SetPropertyServiceStop": ("After", "InstallInitialize", "NOT Installed"),
+    "SetPropertyServiceStop.SetParam.ConfigFile": ("Before", "SetPropertyServiceStop", "NOT Installed"),
+    "SetPropertyServiceStop.SetParam.ConfigKey": ("Before", "SetPropertyServiceStop", "NOT Installed"),
+    "SetPropertyServiceStop.SetParam.PropertyName": ("Before", "SetPropertyServiceStop", "NOT Installed"),
+    "TryStopDeleteService.SetParam": ("Before", "TryStopDeleteService", None),
+    "TryStopDeleteService": ("Before", "RemoveRuntimeGeneratedFiles.SetParam", None),
+    "CreateStartService.SetParam": ("Before", "CreateStartService", START),
+    "CreateStartService": ("Before", "InstallFinalize", START),
+    "TryDeleteStartupShortcut.SetParam": ("Before", "SetPropertyIsServiceRunning", STOPPED),
+    "TryDeleteStartupShortcut": ("After", "InstallFinalize", STOPPED),
 }
-SERVICE_ORDER = ("CaptureService", "InstallValidate", "InstallInitialize", "ServiceRollbackDisabled",
-    "RestoreService", "StopServiceForSetup", "InstallExecute", "RemoveExistingProducts",
-    "RemoveFiles", "InstallFiles", "UndoServiceStart", "CreateStartService", "InstallFinalize", "CheckServiceForTray")
+SERVICE_ORDER = ("InstallInitialize", "RemoveExistingProducts", "InstallExecute", "TryStopDeleteService",
+                 "RemoveFiles", "InstallFiles", "CreateStartService", "InstallFinalize", "TryDeleteStartupShortcut")
 
 
 def authored_action(row):
@@ -180,32 +178,27 @@ class ExeMigration(unittest.TestCase):
             with self.subTest(action=action):
                 rows = self.wix.findall(f".//{{*}}InstallExecuteSequence/{{*}}Custom[@Action='{action}']")
                 self.assertEqual(len(rows), 1)
-                self.assertEqual(rows[0].attrib, {"Action": action, relation: position, "Condition": condition})
+                expected = {"Action": action, relation: position}
+                if condition is not None:
+                    expected["Condition"] = condition
+                self.assertEqual(rows[0].attrib, expected)
         flush = self.wix.find(".//{*}InstallExecuteSequence/{*}InstallExecute")
-        self.assertEqual(flush.attrib, {"Sequence": "1520"})
-        self.assertEqual(self.wix.find(".//{*}MajorUpgrade").get("Schedule"), "afterInstallExecute")
-        for old in ("TryStopDeleteService", "RemoveReplacementService", "SetPropertyServiceStop",
-                    "RequireRunningService", "SetPropertyIsServiceRunning"):
-            self.assertIsNone(self.wix.find(f".//{{*}}Custom[@Action='{old}']"))
+        self.assertEqual(flush.attrib, {"After": "RemoveExistingProducts"})
+        self.assertEqual(self.wix.find(".//{*}MajorUpgrade").get("Schedule"), "afterInstallInitialize")
 
     def check_linked_service_tables(self, tables):
         actions, sequence = tables["actions"], tables["sequence"]
         for action, (kind, source, target) in SERVICE_ACTIONS.items():
             with self.subTest(action=action):
-                if action == "ServiceRollbackDisabled":
-                    target = "Setup needs Windows Installer rollback enabled to protect the existing service."
                 self.assertEqual(actions[action], [kind, source, target.replace("$(var.Product)", tables["product"])])
         for action, (relation, anchor, condition) in SERVICE_SEQUENCE.items():
             with self.subTest(action=action):
                 number, actual = sequence[action]
-                self.assertEqual(actual, condition)
-                if relation == "Sequence":
-                    self.assertEqual(number, int(anchor))
-                elif relation == "Before":
+                self.assertEqual(actual or None, condition)
+                if relation == "Before":
                     self.assertLess(number, sequence[anchor][0])
                 else:
                     self.assertGreater(number, sequence[anchor][0])
-        self.assertEqual(sequence["InstallExecute"][0], 1520)
         numbers = [sequence[action][0] for action in SERVICE_ORDER]
         self.assertEqual(numbers, sorted(set(numbers)))
 
