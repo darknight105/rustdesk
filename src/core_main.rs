@@ -289,14 +289,14 @@ pub fn core_main() -> Option<CoreMainAction> {
                 let (printer_override, debug) = parse_silent_install_args(&args);
                 let options = platform::get_silent_install_options(printer_override);
                 let res = platform::install_me(options, "".to_owned(), true, debug);
-                let text = match res {
-                    Ok(_) => translate("Installation Successful!".to_string()),
+                let (text, action) = match res {
+                    Ok(_) => (translate("Installation Successful!".to_string()), None),
                     Err(err) => {
                         println!("Failed with error: {err}");
                         if err.is::<platform::MsiInstallerRequired>() {
-                            err.to_string()
+                            (err.to_string(), Some(CoreMainAction::ExitFailure(err)))
                         } else {
-                            translate("Installation failed!".to_string())
+                            (translate("Installation failed!".to_string()), None)
                         }
                     }
                 };
@@ -307,7 +307,7 @@ pub fn core_main() -> Option<CoreMainAction> {
                     .duration(Duration::Short)
                     .show()
                     .ok();
-                return None;
+                return action;
             } else if args[0] == "--uninstall-cert" {
                 #[cfg(windows)]
                 hbb_common::allow_err!(crate::platform::windows::uninstall_cert());

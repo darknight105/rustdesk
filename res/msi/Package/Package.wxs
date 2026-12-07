@@ -27,6 +27,11 @@
 		<ui:WixUI Id="UI_MyInstallDialog" InstallDirectory="INSTALLFOLDER_INNER" />
 		<UIRef Id="WixUI_ErrorProgressText" />
 
+		<!-- Replace even modified, unversioned EXE payload files. User and LocalService
+		     configuration is in their AppData profiles, never in the install folder. -->
+		<SetProperty Id="REINSTALLMODE" Value="amus" Before="CostFinalize" Sequence="both"
+			Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED AND (APP_WINDOWS_INSTALLER=&quot;#0&quot; OR APP_WINDOWS_INSTALLER32=&quot;#0&quot;)" />
+
 		<InstallExecuteSequence>
 			<InstallExecute After="RemoveExistingProducts" />
 

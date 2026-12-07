@@ -236,7 +236,7 @@ fn execute(path: PathBuf, args: Vec<String>, _ui: bool) {
     let exe_name = exe.file_name().unwrap_or_default();
     // run executable
     let mut cmd = Command::new(path);
-    cmd.args(args);
+    cmd.args(&args);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -255,6 +255,16 @@ fn execute(path: PathBuf, args: Vec<String>, _ui: bool) {
         cmd.stdin(Stdio::inherit())
             .stdout(Stdio::inherit())
             .stderr(Stdio::inherit());
+    }
+    #[cfg(windows)]
+    if args.first().is_some_and(|arg| arg == "--silent-install") {
+        match cmd.status() {
+            Ok(status) => std::process::exit(status.code().unwrap_or(1)),
+            Err(err) => {
+                eprintln!("Failed to run the silent installer: {err}");
+                std::process::exit(1);
+            }
+        }
     }
     let _child = cmd.spawn();
 
