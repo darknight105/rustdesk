@@ -29,7 +29,7 @@
 
 		<!-- Replace even modified, unversioned EXE payload files. User and LocalService
 		     configuration is in their AppData profiles, never in the install folder. -->
-		<SetProperty Id="REINSTALLMODE" Value="amus" Before="CostFinalize" Sequence="both"
+		<SetProperty Id="REINSTALLMODE" Value="amus" Before="CostInitialize" Sequence="both"
 			Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED AND (APP_WINDOWS_INSTALLER=&quot;#0&quot; OR APP_WINDOWS_INSTALLER32=&quot;#0&quot;)" />
 
 		<InstallExecuteSequence>

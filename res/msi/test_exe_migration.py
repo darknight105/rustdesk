@@ -13,7 +13,7 @@ class ExeMigration(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.wix = ET.Element("package")
-        for path in Path(__file__).with_name("Package").rglob("*.wxs"):
+        for path in Path(__file__).with_name("Package").rglob("*.wx[si]"):
             cls.wix.append(ET.parse(path).getroot())
 
     def test_self_install_is_not_blocked_in_either_sequence(self):
@@ -29,7 +29,13 @@ class ExeMigration(unittest.TestCase):
         self.assertEqual(setter.get("Value"), "amus")
         # WiX puts the same Before constraint in InstallUISequence and InstallExecuteSequence.
         self.assertEqual(setter.get("Sequence"), "both")
-        self.assertEqual(setter.get("Before"), "CostFinalize")
+        self.assertEqual(setter.get("Before"), "CostInitialize")
+
+    def test_migration_searches_keep_their_standard_sequence(self):
+        for action in ("AppSearch", "FindRelatedProducts"):
+            for element in self.wix.findall(f".//{{*}}{action}"):
+                self.assertFalse({"Before", "After", "Sequence"} & element.attrib.keys(),
+                                 f"Recheck {action} ordering before costing: {element.attrib}")
 
     def test_exe_folder_is_only_a_shortcut_cleanup_target(self):
         searches = self.wix.findall(f".//{{*}}Property/{{*}}RegistrySearch[@Root='HKLM'][@Key='{LEGACY_KEY}'][@Name='InstallLocation']/..")
