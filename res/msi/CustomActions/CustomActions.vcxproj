@@ -105,6 +105,7 @@
     <ClCompile Include="ReadConfig.cpp" />
     <ClCompile Include="RemotePrinter.cpp" />
     <ClCompile Include="ServiceUtils.cpp" />
+    <ClCompile Include="ServiceTransaction.cpp" />
   </ItemGroup>
   <ItemGroup>
     <None Include="CustomActions.def" />

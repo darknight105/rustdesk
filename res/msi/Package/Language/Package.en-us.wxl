@@ -7,6 +7,11 @@ This file contains the declaration of all the localizable strings.
 	<String Id="SummaryCodepage" Value="1252" />
 	<String Id="ProductLanguage" Value="1033" />
 
+	<!-- These WiX UI strings also apply when Restart Manager cannot close a process. -->
+	<String Id="FilesInUseText" Value="Close the listed applications and click Retry. If files stay locked, Windows may ask you to restart after setup." />
+	<String Id="MsiRMFilesInUseText" Value="These applications are using files that setup needs to update. Save your work. A restart is usually unnecessary." />
+	<String Id="MsiRMFilesInUseDontUseRM" Value="&amp;Leave applications open. Restart only if setup asks." />
+	<String Id="ServiceRollbackDisabled" Value="Setup needs Windows Installer rollback enabled to protect the existing service." />
 	<!-- General strings -->
 	<String Id="DowngradeError" Value="A newer version of [ProductName] is already installed." />
 

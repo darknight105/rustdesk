@@ -83,14 +83,17 @@
 
 		<ComponentGroup Id="RemoveExeUninstallShortcuts" Directory="CommonAppDataFolder">
 			<Component Id="RemoveExeStartMenuUninstall" Guid="19D32F7B-8DBE-429B-B8C9-FDE5465E6314" KeyPath="yes" Transitive="yes" Condition="APP_WINDOWS_INSTALLER=&quot;#0&quot; OR APP_WINDOWS_INSTALLER32=&quot;#0&quot;">
+				<RemoveFile Id="RemoveExeStartupTray" Name="$(var.Product) Tray.lnk" Directory="StartupFolder" On="install" />
 				<RemoveFile Id="RemoveExeStartMenuLink" Name="Uninstall $(var.Product).lnk" Directory="App.StartMenu" On="install" />
 			</Component>
 			<Component Id="RemoveExeFolderUninstall64" Guid="1905D08C-76C4-4D7B-8567-F5345A26BA37" KeyPath="yes" Transitive="yes"
 				Condition="APP_WINDOWS_INSTALLER=&quot;#0&quot; AND (LEGACY_INSTALL_FOLDER64 ~&gt;&gt; &quot;\$(var.Product)&quot; OR LEGACY_INSTALL_FOLDER64 ~&gt;&gt; &quot;\$(var.Product)\&quot;)">
+				<RemoveFile Id="RemoveExeMeta64" Name="meta.toml" Property="LEGACY_INSTALL_FOLDER64" On="install" />
 				<RemoveFile Id="RemoveExeFolderLink64" Name="Uninstall $(var.Product).lnk" Property="LEGACY_INSTALL_FOLDER64" On="install" />
 			</Component>
 			<Component Id="RemoveExeFolderUninstall32" Guid="68DA94D9-5F3D-4341-84CD-F620780537F5" KeyPath="yes" Transitive="yes"
 				Condition="APP_WINDOWS_INSTALLER32=&quot;#0&quot; AND (LEGACY_INSTALL_FOLDER32 ~&gt;&gt; &quot;\$(var.Product)&quot; OR LEGACY_INSTALL_FOLDER32 ~&gt;&gt; &quot;\$(var.Product)\&quot;)">
+				<RemoveFile Id="RemoveExeMeta32" Name="meta.toml" Property="LEGACY_INSTALL_FOLDER32" On="install" />
 				<RemoveFile Id="RemoveExeFolderLink32" Name="Uninstall $(var.Product).lnk" Property="LEGACY_INSTALL_FOLDER32" On="install" />
 			</Component>
 		</ComponentGroup>

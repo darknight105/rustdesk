@@ -8,6 +8,10 @@ EXPORTS
     SetPropertyIsServiceRunning
     TryStopDeleteService
     CreateStartService
+    CaptureService
+    RestoreService
+    RemoveReplacementService
+    RequireRunningService
     TryDeleteStartupShortcut
     SetPropertyFromConfig
     AddRegSoftwareSASGeneration

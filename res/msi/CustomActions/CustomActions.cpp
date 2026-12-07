@@ -710,6 +710,8 @@ UINT __stdcall SetPropertyFromConfig(__in MSIHANDLE hInstall)
     WcaLog(LOGMSG_STANDARD, "Try read configuration, property name : \"%ls\"", szPropertyName);
 
     configValue = ReadConfig(szConfigFile, szConfigKey);
+    if (wcscmp(szConfigKey, L"stop-service") == 0 && (configValue == L"\"Y\"" || configValue == L"Y"))
+        configValue = L"'Y'";
     MsiSetPropertyW(hInstall, szPropertyName, configValue.c_str());
 
 LExit:

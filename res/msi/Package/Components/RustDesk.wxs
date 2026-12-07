@@ -6,6 +6,7 @@
 
 		<DirectoryRef Id="INSTALLFOLDER_INNER" FileSource="$(var.BuildDir)">
 			<Component Id="App.exe" Guid="620F0F69-4C17-4320-A619-495E329712A4">
+				<RemoveFile Id="UninstallRuntimeBroker" Name="RuntimeBroker_rustdesk.exe" On="uninstall" />
 				<File Id="App.exe" Name="$(var.Product).exe" KeyPath="yes" Checksum="yes">
 					<!--<fire:FirewallException Id="AppEx" Name="$(var.Product) Service" Scope="any" IgnoreFailure="yes" />-->
 				</File>
@@ -16,6 +17,9 @@
 		<CustomAction Id="AddFirewallRules.SetParam" Return="check" Property="AddFirewallRules" Value="1[INSTALLFOLDER_INNER]$(var.Product).exe" />
 		<CustomAction Id="RemoveFirewallRules.SetParam" Return="check" Property="RemoveFirewallRules" Value="0[INSTALLFOLDER_INNER]$(var.Product).exe" />
 		<CustomAction Id="CreateStartService.SetParam" Return="check" Property="CreateStartService" Value="$(var.Product);&quot;[INSTALLFOLDER_INNER]$(var.Product).exe&quot; --service" />
+		<Property Id="RestoreService" Hidden="yes" />
+		<CustomAction Id="RemoveReplacementService.SetParam" Property="RemoveReplacementService" Value="$(var.Product)" />
+		<CustomAction Id="RequireRunningService.SetParam" Property="RequireRunningService" Value="$(var.Product)|&quot;[INSTALLFOLDER_INNER]$(var.Product).exe&quot; --service" />
 		<CustomAction Id="TryStopDeleteService.SetParam" Return="check" Property="TryStopDeleteService" Value="$(var.Product)" />
 
 		<CustomAction Id="LaunchApp" ExeCommand="" Return="asyncNoWait" FileRef="App.exe" />
@@ -40,6 +44,10 @@
 		<CustomAction Id="UninstallPrinter.SetParam" Return="check" Property="UninstallPrinter" Value="[ProductName]" />
 		<InstallExecuteSequence>
 
+			<Custom Action="CaptureService" Before="InstallValidate" Condition="NOT (REMOVE~=&quot;ALL&quot;)" />
+			<Custom Action="ServiceRollbackDisabled" Before="RestoreService" Condition="RestoreService AND RollbackDisabled" />
+			<Custom Action="RestoreService" Sequence="1510" Condition="RestoreService" />
+
 			<Custom Action="SetPropertyIsServiceRunning" After="InstallInitialize" Condition="Installed" />
 			<Custom Action="SetPropertyIsServiceRunning.SetParam.AppName" Before="SetPropertyIsServiceRunning" Condition="Installed" />
 			<Custom Action="SetPropertyIsServiceRunning.SetParam.PropertyName" Before="SetPropertyIsServiceRunning" Condition="Installed" />
@@ -49,10 +57,12 @@
 			<Custom Action="SetPropertyServiceStop.SetParam.ConfigKey" Before="SetPropertyServiceStop" Condition="NOT Installed" />
 			<Custom Action="SetPropertyServiceStop.SetParam.PropertyName" Before="SetPropertyServiceStop" Condition="NOT Installed" />
 
-			<!-- Do not call CreateStartService if is uninstalling. -->
-			<!-- (Installed AND REMOVE AND NOT UPGRADINGPRODUCTCODE) means uninstalling. -->
-			<Custom Action="CreateStartService" Before="InstallFinalize" Condition="(NOT (Installed AND REMOVE AND NOT UPGRADINGPRODUCTCODE)) AND (NOT STOP_SERVICE=&quot;&apos;Y&apos;&quot;) AND (NOT CC_CONNECTION_TYPE=&quot;outgoing&quot;)" />
-			<Custom Action="CreateStartService.SetParam" Before="CreateStartService" Condition="(NOT (Installed AND REMOVE AND NOT UPGRADINGPRODUCTCODE)) AND (NOT STOP_SERVICE=&quot;&apos;Y&apos;&quot;) AND (NOT CC_CONNECTION_TYPE=&quot;outgoing&quot;)" />
+			<Custom Action="RemoveReplacementService.SetParam" Before="RemoveReplacementService" Condition="NOT (REMOVE~=&quot;ALL&quot;) AND NOT (STOP_SERVICE=&quot;&apos;Y&apos;&quot;) AND NOT (CC_CONNECTION_TYPE=&quot;outgoing&quot;)" />
+			<Custom Action="RemoveReplacementService" Before="CreateStartService" Condition="NOT (REMOVE~=&quot;ALL&quot;) AND NOT (STOP_SERVICE=&quot;&apos;Y&apos;&quot;) AND NOT (CC_CONNECTION_TYPE=&quot;outgoing&quot;)" />
+			<Custom Action="CreateStartService.SetParam" Before="CreateStartService" Condition="NOT (REMOVE~=&quot;ALL&quot;) AND NOT (STOP_SERVICE=&quot;&apos;Y&apos;&quot;) AND NOT (CC_CONNECTION_TYPE=&quot;outgoing&quot;)" />
+			<Custom Action="CreateStartService" Before="RequireRunningService" Condition="NOT (REMOVE~=&quot;ALL&quot;) AND NOT (STOP_SERVICE=&quot;&apos;Y&apos;&quot;) AND NOT (CC_CONNECTION_TYPE=&quot;outgoing&quot;)" />
+			<Custom Action="RequireRunningService.SetParam" Before="RequireRunningService" Condition="PriorServiceRunning AND NOT (REMOVE~=&quot;ALL&quot;) AND NOT (STOP_SERVICE=&quot;&apos;Y&apos;&quot;) AND NOT (CC_CONNECTION_TYPE=&quot;outgoing&quot;)" />
+			<Custom Action="RequireRunningService" Before="InstallFinalize" Condition="PriorServiceRunning AND NOT (REMOVE~=&quot;ALL&quot;) AND NOT (STOP_SERVICE=&quot;&apos;Y&apos;&quot;) AND NOT (CC_CONNECTION_TYPE=&quot;outgoing&quot;)" />
 
 			<Custom Action="CustomActionHello" Before="InstallFinalize" />
 

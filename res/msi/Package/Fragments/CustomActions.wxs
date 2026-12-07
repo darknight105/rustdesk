@@ -11,6 +11,11 @@
 		<CustomAction Id="AddFirewallRules" DllEntry="AddFirewallRules" Impersonate="no" Execute="deferred" Return="ignore" BinaryRef="Custom_Actions_Dll"/>
 		<CustomAction Id="RemoveFirewallRules" DllEntry="AddFirewallRules" Impersonate="no" Execute="deferred" Return="ignore" BinaryRef="Custom_Actions_Dll"/>
 		<CustomAction Id="SetPropertyIsServiceRunning" DllEntry="SetPropertyIsServiceRunning" Impersonate="yes" Execute="immediate" Return="ignore" BinaryRef="Custom_Actions_Dll"/>
+		<CustomAction Id="CaptureService" DllEntry="CaptureService" Execute="immediate" Return="check" BinaryRef="Custom_Actions_Dll" />
+		<CustomAction Id="ServiceRollbackDisabled" Error="!(loc.ServiceRollbackDisabled)" />
+		<CustomAction Id="RestoreService" DllEntry="RestoreService" Impersonate="no" Execute="rollback" Return="check" HideTarget="yes" BinaryRef="Custom_Actions_Dll" />
+		<CustomAction Id="RemoveReplacementService" DllEntry="RemoveReplacementService" Impersonate="no" Execute="rollback" Return="check" BinaryRef="Custom_Actions_Dll" />
+		<CustomAction Id="RequireRunningService" DllEntry="RequireRunningService" Impersonate="no" Execute="deferred" Return="check" BinaryRef="Custom_Actions_Dll" />
 		<CustomAction Id="CreateStartService" DllEntry="CreateStartService" Impersonate="no" Execute="deferred" Return="ignore" BinaryRef="Custom_Actions_Dll"/>
 		<CustomAction Id="TryStopDeleteService" DllEntry="TryStopDeleteService" Impersonate="no" Execute="deferred" Return="ignore" BinaryRef="Custom_Actions_Dll"/>
 		<CustomAction Id="TryDeleteStartupShortcut" DllEntry="TryDeleteStartupShortcut" Impersonate="yes" Execute="immediate" Return="ignore" BinaryRef="Custom_Actions_Dll"/>
