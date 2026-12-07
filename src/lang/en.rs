@@ -295,5 +295,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("server_mode_self_hosted_tip", "Company server. Supports Lanes web control and remote assistance. Do not log in to an account."),
         ("server_mode_official_tip", "Use only when the company server is unavailable. Log in to an official account (Google or GitHub) to control other devices. Connections work only from this app, Lanes web control is unavailable, and the controlled computer must run this build. Switch back to the self-hosted server when done."),
         ("server_mode_overwrite_custom_tip", "This replaces the custom server settings on this device."),
+        ("install_msi_instead_tip", "This PC already uses the MSI installation. Run the .msi file to upgrade RustDesk"),
     ].iter().cloned().collect();
 }

@@ -834,5 +834,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("server_mode_self_hosted_tip", ""),
         ("server_mode_official_tip", ""),
         ("server_mode_overwrite_custom_tip", ""),
+        ("install_msi_instead_tip", "這台電腦已透過 MSI 安裝 RustDesk。請執行 .msi 檔案升級"),
     ].iter().cloned().collect();
 }

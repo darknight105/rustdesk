@@ -293,7 +293,11 @@ pub fn core_main() -> Option<CoreMainAction> {
                     Ok(_) => translate("Installation Successful!".to_string()),
                     Err(err) => {
                         println!("Failed with error: {err}");
-                        translate("Installation failed!".to_string())
+                        if err.is::<platform::MsiInstallerRequired>() {
+                            err.to_string()
+                        } else {
+                            translate("Installation failed!".to_string())
+                        }
                     }
                 };
                 Toast::new(Toast::POWERSHELL_APP_ID)

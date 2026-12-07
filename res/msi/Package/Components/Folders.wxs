@@ -8,13 +8,26 @@
       		<RegistrySearch Id="InstallFolderSearch" Root="HKCR" Key="$(var.RegKeyRoot)" Name="INSTALLFOLDER" Type="raw" />
     	</Property>
 
+		<Property Id="LEGACY_INSTALL_FOLDER64" Secure="yes">
+			<RegistrySearch Id="LegacyInstallFolder64Search" Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\$(var.Product)" Name="InstallLocation" Type="raw" Bitness="always64" />
+		</Property>
+		<Property Id="LEGACY_INSTALL_FOLDER32" Secure="yes">
+			<RegistrySearch Id="LegacyInstallFolder32Search" Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\$(var.Product)" Name="InstallLocation" Type="raw" Bitness="always32" />
+		</Property>
+
 		<!-- If a property value has been passed via the command line (which includes when set from the bundle), the registry search will
 				 overwrite the command line value, these actions temporarily store the command line value before the registry search
 				 is performed so they can be restored after the registry search is complete -->
 		<SetProperty Id="SavedInstallFolderCmdLineValue" Value="[INSTALLFOLDER]" Before="AppSearch" Sequence="first" Condition="INSTALLFOLDER" />
 
+		<!-- The EXE folder picker appends the product name. Passing another leaf to INSTALLFOLDER would nest a second install in the old folder. -->
+		<SetProperty Action="UseExeInstallFolder32" Id="INSTALLFOLDER" Value="[LEGACY_INSTALL_FOLDER32]" After="AppSearch" Sequence="first"
+			Condition="APP_WINDOWS_INSTALLER32=&quot;#0&quot; AND (LEGACY_INSTALL_FOLDER32 ~&gt;&gt; &quot;\$(var.Product)&quot; OR LEGACY_INSTALL_FOLDER32 ~&gt;&gt; &quot;\$(var.Product)\&quot;)" />
+		<SetProperty Action="UseExeInstallFolder64" Id="INSTALLFOLDER" Value="[LEGACY_INSTALL_FOLDER64]" After="UseExeInstallFolder32" Sequence="first"
+			Condition="APP_WINDOWS_INSTALLER=&quot;#0&quot; AND (LEGACY_INSTALL_FOLDER64 ~&gt;&gt; &quot;\$(var.Product)&quot; OR LEGACY_INSTALL_FOLDER64 ~&gt;&gt; &quot;\$(var.Product)\&quot;)" />
+
 		<!-- If a command line value was stored, restore it after the registry search has been performed -->
-		<SetProperty Action="RestoreSavedInstallFolderValue" Id="INSTALLFOLDER" Value="[SavedInstallFolderCmdLineValue]" After="AppSearch" Sequence="first" Condition="SavedInstallFolderCmdLineValue" />
+		<SetProperty Action="RestoreSavedInstallFolderValue" Id="INSTALLFOLDER" Value="[SavedInstallFolderCmdLineValue]" After="UseExeInstallFolder64" Sequence="first" Condition="SavedInstallFolderCmdLineValue" />
 
 		<!-- Normalize INSTALLFOLDER from the command line or registry before assigning INSTALLFOLDER_INNER. -->
 		<!-- Case 1: already ends with \$(var.Product)\, keep it unchanged. -->

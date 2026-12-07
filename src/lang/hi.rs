@@ -834,5 +834,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("server_mode_self_hosted_tip", ""),
         ("server_mode_official_tip", ""),
         ("server_mode_overwrite_custom_tip", ""),
+        ("install_msi_instead_tip", ""),
     ].iter().cloned().collect();
 }
