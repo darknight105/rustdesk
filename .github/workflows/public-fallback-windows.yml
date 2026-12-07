@@ -403,26 +403,46 @@ jobs:
           $msiPlatform = if ('${{ matrix.job.arch }}' -eq 'aarch64') { 'ARM64' } else { 'x64' }
           msbuild msi.sln -p:Configuration=Release -p:Platform=$msiPlatform /p:TargetVersion=Windows10
           $msi = Get-ChildItem ./Package/bin/*/Release/en-us/Package.msi | Select-Object -First 1
-          $installer = New-Object -ComObject WindowsInstaller.Installer
-          $db = $installer.OpenDatabase($msi.FullName, 0)
+          $inspectionMsi = Join-Path $env:RUNNER_TEMP 'service-tables.msi'
+          Copy-Item -LiteralPath $msi.FullName -Destination $inspectionMsi
           $tables = @{actions = @{}; sequence = @{}}
-          $view = $db.OpenView('SELECT `Action`, `Type`, `Source`, `Target` FROM `CustomAction`')
-          $view.Execute()
-          while ($row = $view.Fetch()) { $tables.actions[$row.StringData(1)] = @($row.IntegerData(2), [string]$row.StringData(3), $row.StringData(4)) }
-          $view.Close()
-          $view = $db.OpenView('SELECT `Action`, `Sequence`, `Condition` FROM `InstallExecuteSequence`')
-          $view.Execute()
-          while ($row = $view.Fetch()) { $tables.sequence[$row.StringData(1)] = @($row.IntegerData(2), $row.StringData(3)) }
-          $view.Close()
-          $view = $db.OpenView("SELECT ``Value`` FROM ``Property`` WHERE ``Property`` = 'ProductName'")
-          $view.Execute()
-          $tables.product = $view.Fetch().StringData(1)
-          $view.Close()
+          $installer = $db = $actionsView = $sequenceView = $productView = $row = $null
+          try {
+            $installer = New-Object -ComObject WindowsInstaller.Installer
+            $db = $installer.OpenDatabase($inspectionMsi, 0)
+            $actionsView = $db.OpenView('SELECT `Action`, `Type`, `Source`, `Target` FROM `CustomAction`')
+            $actionsView.Execute()
+            while ($row = $actionsView.Fetch()) {
+              $tables.actions[$row.StringData(1)] = @($row.IntegerData(2), [string]$row.StringData(3), $row.StringData(4))
+              [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($row)
+              $row = $null
+            }
+            $actionsView.Close()
+            $sequenceView = $db.OpenView('SELECT `Action`, `Sequence`, `Condition` FROM `InstallExecuteSequence`')
+            $sequenceView.Execute()
+            while ($row = $sequenceView.Fetch()) {
+              $tables.sequence[$row.StringData(1)] = @($row.IntegerData(2), $row.StringData(3))
+              [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($row)
+              $row = $null
+            }
+            $sequenceView.Close()
+            $productView = $db.OpenView("SELECT ``Value`` FROM ``Property`` WHERE ``Property`` = 'ProductName'")
+            $productView.Execute()
+            $row = $productView.Fetch()
+            $tables.product = $row.StringData(1)
+            $productView.Close()
+          } finally {
+            foreach ($comObject in @($row, $productView, $sequenceView, $actionsView, $db, $installer)) {
+              if ($null -ne $comObject) {
+                [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($comObject)
+              }
+            }
+            [GC]::Collect()
+            [GC]::WaitForPendingFinalizers()
+          }
           $tables | ConvertTo-Json -Depth 4 | Set-Content "$env:RUNNER_TEMP/service-tables.json" -Encoding utf8
           python test_exe_migration.py --linked "$env:RUNNER_TEMP/service-tables.json"
           if ($LASTEXITCODE) { throw "Linked MSI service contract failed" }
-          [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($view)
-          [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($db)
           mv $msi.FullName ../../SignOutput/rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.msi
           sha256sum ../../SignOutput/rustdesk-*.msi
 
