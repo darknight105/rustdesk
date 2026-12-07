@@ -389,7 +389,14 @@ jobs:
 
       - name: Check EXE migration before building the MSI
         if: env.UPLOAD_ARTIFACT == 'true'
-        run: python res/msi/test_exe_migration.py
+        run: |
+          python res/msi/test_exe_migration.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $vs = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products * -requires Microsoft.Component.MSBuild -property installationPath
+          & "$vs/Common7/Tools/Launch-VsDevShell.ps1" -SkipAutomaticLocation -Arch $env:PROCESSOR_ARCHITECTURE -HostArch $env:PROCESSOR_ARCHITECTURE
+          cl /nologo /EHsc /std:c++14 res/msi/test_service_plan.cpp "/Fo$env:RUNNER_TEMP/service-test.obj" "/Fe$env:RUNNER_TEMP/service-test.exe"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$env:RUNNER_TEMP/service-test.exe"
 
       - name: Build msi
         # Builds the MSI for the matrix arch. res/msi (WiX v4 + native CustomActions) carries
@@ -403,20 +410,26 @@ jobs:
           $msiPlatform = if ('${{ matrix.job.arch }}' -eq 'aarch64') { 'ARM64' } else { 'x64' }
           msbuild msi.sln -p:Configuration=Release -p:Platform=$msiPlatform /p:TargetVersion=Windows10
           $msi = Get-ChildItem ./Package/bin/*/Release/en-us/Package.msi | Select-Object -First 1
+          & "$env:RUNNER_TEMP/service-test.exe" $msi.FullName
+          if ($LASTEXITCODE) { throw "Linked MSI service scenarios failed" }
           $installer = New-Object -ComObject WindowsInstaller.Installer
           $db = $installer.OpenDatabase($msi.FullName, 0)
-          $view = $db.OpenView('SELECT `Action`, `Sequence` FROM `InstallExecuteSequence`')
+          $tables = @{actions = @{}; sequence = @{}}
+          $view = $db.OpenView('SELECT `Action`, `Type`, `Source`, `Target` FROM `CustomAction`')
           $view.Execute()
-          $rows = @{}
-          while ($row = $view.Fetch()) { $rows[$row.StringData(1)] = $row.IntegerData(2) }
+          while ($row = $view.Fetch()) { $tables.actions[$row.StringData(1)] = @($row.IntegerData(2), [string]$row.StringData(3), $row.StringData(4)) }
           $view.Close()
-          # Check the linked order, including WiX's placement of RemoveExistingProducts.
-          $last = 0
-          foreach ($action in 'CaptureService','InstallValidate','InstallInitialize','ServiceRollbackDisabled','RestoreService','InstallExecute','RemoveExistingProducts','TryStopDeleteService','RemoveFiles','InstallFiles','RemoveReplacementService','CreateStartService','RequireRunningService','InstallFinalize') {
-            if ($rows[$action] -le $last) { throw "Missing or misordered MSI action $action ($($rows[$action]))" }
-            $last = $rows[$action]
-            Write-Host "$last $action"
-          }
+          $view = $db.OpenView('SELECT `Action`, `Sequence`, `Condition` FROM `InstallExecuteSequence`')
+          $view.Execute()
+          while ($row = $view.Fetch()) { $tables.sequence[$row.StringData(1)] = @($row.IntegerData(2), $row.StringData(3)) }
+          $view.Close()
+          $view = $db.OpenView("SELECT ``Value`` FROM ``Property`` WHERE ``Property`` = 'ProductName'")
+          $view.Execute()
+          $tables.product = $view.Fetch().StringData(1)
+          $view.Close()
+          $tables | ConvertTo-Json -Depth 4 | Set-Content "$env:RUNNER_TEMP/service-tables.json" -Encoding utf8
+          python test_exe_migration.py --linked "$env:RUNNER_TEMP/service-tables.json"
+          if ($LASTEXITCODE) { throw "Linked MSI service contract failed" }
           [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($view)
           [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($db)
           mv $msi.FullName ../../SignOutput/rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.msi

@@ -1,12 +1,72 @@
 """Static checks on the authored MSI tables. Run with python res/msi/test_exe_migration.py."""
 from pathlib import Path
 import unittest
+import json
+import sys
 from xml.etree import ElementTree as ET
 
 
 LEGACY_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\$(var.Product)"
 VIEWS = (("64", "APP_WINDOWS_INSTALLER"), ("32", "APP_WINDOWS_INSTALLER32"))
 EXE_MARKER = 'APP_WINDOWS_INSTALLER="#0" OR APP_WINDOWS_INSTALLER32="#0"'
+
+# Windows Installer CustomAction.Type values. Checked DLL=1; deferred=0x400;
+# rollback=0x100; system context=0x800; hidden data=0x2000; ignore result=0x40.
+OWN = "NOT UPGRADINGPRODUCTCODE"
+APPLY = 'NOT (REMOVE~="ALL") AND ' + OWN
+STOPPED = 'TrayServiceState="stopped"'
+DLL = "Custom_Actions_Dll"
+# (Type, Source, Target). The DLL entry is an independent expectation, including
+# the rollback row that intentionally uses the same native stop function.
+SERVICE_ACTIONS = {
+    "CaptureService": (1, DLL, "CaptureService"),
+    "RestoreService": (11521, DLL, "RestoreService"),
+    "StopServiceForSetup": (3073, DLL, "StopServiceForSetup"),
+    "UndoServiceStart": (3329, DLL, "StopServiceForSetup"),
+    "CreateStartService": (3073, DLL, "CreateStartService"),
+    "CheckServiceForTray": (65, DLL, "CheckServiceForTray"),
+    "TryDeleteStartupShortcut": (65, DLL, "TryDeleteStartupShortcut"),
+    "StopServiceForSetup.SetParam": (51, "StopServiceForSetup", "$(var.Product)|[REMOVE]"),
+    "UndoServiceStart.SetParam": (51, "UndoServiceStart", "$(var.Product)|[UndoServiceRemove]"),
+    "CreateStartService.SetParam": (51, "CreateStartService",
+        '$(var.Product)|[PriorServiceState]|[ServiceStartPolicy]|"[INSTALLFOLDER_INNER]$(var.Product).exe" --service'),
+    "TryDeleteStartupShortcut.SetParam": (51, "ShortcutName", "$(var.Product) Tray"),
+    "ServiceRollbackDisabled": (19, "", "!(loc.ServiceRollbackDisabled)"),
+}
+# Position constraint and condition in the execute sequence.
+SERVICE_SEQUENCE = {
+    "CaptureService": ("Before", "InstallValidate", OWN),
+    "ServiceRollbackDisabled": ("Before", "RestoreService", "RestoreService AND RollbackDisabled"),
+    "RestoreService": ("Sequence", "1510", "RestoreService"),
+    "StopServiceForSetup.SetParam": ("Before", "StopServiceForSetup", OWN),
+    "StopServiceForSetup": ("Sequence", "1515", OWN),
+    "UndoServiceStart.SetParam": ("Before", "UndoServiceStart", APPLY),
+    "UndoServiceStart": ("Before", "CreateStartService", APPLY),
+    "CreateStartService.SetParam": ("Before", "CreateStartService", APPLY),
+    "CreateStartService": ("Before", "InstallFinalize", APPLY),
+    "CheckServiceForTray": ("After", "InstallFinalize", APPLY),
+    "TryDeleteStartupShortcut.SetParam": ("After", "CheckServiceForTray", STOPPED),
+    "TryDeleteStartupShortcut": ("After", "TryDeleteStartupShortcut.SetParam", STOPPED),
+}
+SERVICE_ORDER = ("CaptureService", "InstallValidate", "InstallInitialize", "ServiceRollbackDisabled",
+    "RestoreService", "StopServiceForSetup", "InstallExecute", "RemoveExistingProducts",
+    "RemoveFiles", "InstallFiles", "UndoServiceStart", "CreateStartService", "InstallFinalize", "CheckServiceForTray")
+
+
+def authored_action(row):
+    if row.get("Property"):
+        kind, source, target = 51, row.get("Property"), row.get("Value")
+    elif row.get("Error"):
+        kind, source, target = 19, "", row.get("Error")
+    else:
+        kind, source, target = 1, row.get("BinaryRef"), row.get("DllEntry")
+    kind += {"immediate": 0, "deferred": 1024, "rollback": 1280}[row.get("Execute", "immediate")]
+    if row.get("Impersonate") == "no":
+        kind += 2048
+    if row.get("HideTarget") == "yes":
+        kind += 8192
+    kind += {"check": 0, "ignore": 64}[row.get("Return", "check")]
+    return (kind, source, target)
 
 
 class ExeMigration(unittest.TestCase):
@@ -98,56 +158,61 @@ class ExeMigration(unittest.TestCase):
     def test_lock_dialogs_give_conditional_restart_guidance(self):
         loc = ET.parse(Path(__file__).with_name("Package") / "Language" / "Package.en-us.wxl")
         for key, guidance in (("FilesInUseText", "may ask you to restart"),
-                              ("MsiRMFilesInUseText", "restart is usually unnecessary"),
+                              ("MsiRMFilesInUseText", "setup will tell you if a restart is needed"),
                               ("MsiRMFilesInUseDontUseRM", "restart only if setup asks")):
             with self.subTest(key=key):
                 text = loc.find(f".//{{*}}String[@Id='{key}']").get("Value").lower()
                 self.assertIn(guidance, text)
                 self.assertNotRegex(text, r"(?:reboot|restart) (?:will be|is) required")
 
-    def test_service_rollback_precedes_old_product_and_file_changes(self):
-        sequence = self.wix.find(".//{*}InstallExecuteSequence/{*}Custom[@Action='CaptureService']")
-        self.assertEqual((sequence.get("Before"), sequence.get("Condition")),
-                         ("InstallValidate", 'NOT (REMOVE~="ALL")'))
-        for action, before, condition in (
-            ("ServiceRollbackDisabled", "RestoreService", "RestoreService AND RollbackDisabled"),
-            ("TryStopDeleteService", "RemoveRuntimeGeneratedFiles.SetParam", None),
-            ("RemoveRuntimeGeneratedFiles.SetParam", "RemoveRuntimeGeneratedFiles",
-             'Installed AND (REMOVE="ALL" OR UPGRADINGPRODUCTCODE)'),
-        ):
-            row = self.wix.find(f".//{{*}}InstallExecuteSequence/{{*}}Custom[@Action='{action}']")
-            self.assertEqual((row.get("Before"), row.get("Condition")), (before, condition))
-        restore = self.wix.find(".//{*}InstallExecuteSequence/{*}Custom[@Action='RestoreService']")
-        flush = self.wix.find(".//{*}InstallExecuteSequence/{*}InstallExecute")
-        self.assertEqual(restore.get("Condition"), "RestoreService")
-        self.assertTrue(1500 < int(restore.get("Sequence")) < int(flush.get("Sequence")) < 1600)
-        self.assertEqual(self.wix.find(".//{*}MajorUpgrade").get("Schedule"), "afterInstallExecute")
+    def test_service_actions_call_the_expected_entry_with_the_expected_type(self):
+        exports = (Path(__file__).parent / "CustomActions" / "CustomActions.def").read_text().split()
+        for action, expected in SERVICE_ACTIONS.items():
+            with self.subTest(action=action):
+                rows = self.wix.findall(f".//{{*}}CustomAction[@Id='{action}']")
+                self.assertEqual(len(rows), 1)
+                self.assertEqual(authored_action(rows[0]), expected)
+                if expected[1] == DLL:
+                    self.assertIn(expected[2], exports)
 
-    def test_service_start_and_rollback_actions_are_checked(self):
-        for action, execution, impersonate in (("CaptureService", "immediate", None),
-                                               ("RestoreService", "rollback", "no"),
-                                               ("RemoveReplacementService", "rollback", "no"),
-                                               ("RequireRunningService", "deferred", "no")):
-            ca = self.wix.find(f".//{{*}}CustomAction[@Id='{action}']")
-            self.assertEqual((ca.get("DllEntry"), ca.get("Execute"), ca.get("Impersonate"), ca.get("Return")),
-                             (action, execution, impersonate, "check"))
-        start = """NOT (REMOVE~="ALL") AND NOT (STOP_SERVICE="'Y'") AND NOT (CC_CONNECTION_TYPE="outgoing")"""
-        required = "PriorServiceRunning AND " + start
-        for action, before, condition in (
-            ("RemoveReplacementService.SetParam", "RemoveReplacementService", start),
-            ("RemoveReplacementService", "CreateStartService", start),
-            ("CreateStartService.SetParam", "CreateStartService", start),
-            ("CreateStartService", "RequireRunningService", start),
-            ("RequireRunningService.SetParam", "RequireRunningService", required),
-            ("RequireRunningService", "InstallFinalize", required),
-        ):
-            row = self.wix.find(f".//{{*}}InstallExecuteSequence/{{*}}Custom[@Action='{action}']")
-            self.assertEqual((row.get("Before"), row.get("Condition")), (before, condition))
-        for action, value in (("RemoveReplacementService", "$(var.Product)"),
-                              ("RequireRunningService", '$(var.Product)|"[INSTALLFOLDER_INNER]$(var.Product).exe" --service')):
-            setter = self.wix.find(f".//{{*}}CustomAction[@Id='{action}.SetParam']")
-            self.assertEqual((setter.get("Property"), setter.get("Value")), (action, value))
+    def test_service_action_sequence_and_conditions(self):
+        for action, (relation, position, condition) in SERVICE_SEQUENCE.items():
+            with self.subTest(action=action):
+                rows = self.wix.findall(f".//{{*}}InstallExecuteSequence/{{*}}Custom[@Action='{action}']")
+                self.assertEqual(len(rows), 1)
+                self.assertEqual(rows[0].attrib, {"Action": action, relation: position, "Condition": condition})
+        flush = self.wix.find(".//{*}InstallExecuteSequence/{*}InstallExecute")
+        self.assertEqual(flush.attrib, {"Sequence": "1520"})
+        self.assertEqual(self.wix.find(".//{*}MajorUpgrade").get("Schedule"), "afterInstallExecute")
+        for old in ("TryStopDeleteService", "RemoveReplacementService", "SetPropertyServiceStop",
+                    "RequireRunningService", "SetPropertyIsServiceRunning"):
+            self.assertIsNone(self.wix.find(f".//{{*}}Custom[@Action='{old}']"))
+
+    def check_linked_service_tables(self, tables):
+        actions, sequence = tables["actions"], tables["sequence"]
+        for action, (kind, source, target) in SERVICE_ACTIONS.items():
+            with self.subTest(action=action):
+                if action == "ServiceRollbackDisabled":
+                    target = "Setup needs Windows Installer rollback enabled to protect the existing service."
+                self.assertEqual(actions[action], [kind, source, target.replace("$(var.Product)", tables["product"])])
+        for action, (relation, anchor, condition) in SERVICE_SEQUENCE.items():
+            with self.subTest(action=action):
+                number, actual = sequence[action]
+                self.assertEqual(actual, condition)
+                if relation == "Sequence":
+                    self.assertEqual(number, int(anchor))
+                elif relation == "Before":
+                    self.assertLess(number, sequence[anchor][0])
+                else:
+                    self.assertGreater(number, sequence[anchor][0])
+        self.assertEqual(sequence["InstallExecute"][0], 1520)
+        numbers = [sequence[action][0] for action in SERVICE_ORDER]
+        self.assertEqual(numbers, sorted(set(numbers)))
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--linked"]:
+        tables = json.loads(Path(sys.argv.pop(2)).read_text(encoding="utf-8-sig"))
+        sys.argv.pop(1)
+        ExeMigration.test_linked_service_tables = lambda self: self.check_linked_service_tables(tables)
     unittest.main()

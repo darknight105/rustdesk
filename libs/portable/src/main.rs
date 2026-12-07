@@ -237,7 +237,7 @@ enum InstallMode {
 }
 
 #[cfg(any(windows, test))]
-fn install_mode(args: &[String], click_setup: bool) -> Option<InstallMode> {
+fn install_mode(args: &[String], click_setup: bool) -> Result<Option<InstallMode>, &'static str> {
     // core_main handles connection commands and --noinstall before CLI dispatch.
     if args.iter().any(|arg| {
         matches!(
@@ -253,7 +253,7 @@ fn install_mode(args: &[String], click_setup: bool) -> Option<InstallMode> {
                 | "--rdp"
         )
     }) {
-        return None;
+        return Ok(None);
     }
     let command = args.iter().map(String::as_str).find(|arg| {
         !matches!(
@@ -261,24 +261,33 @@ fn install_mode(args: &[String], click_setup: bool) -> Option<InstallMode> {
             "--no-server" | "--quick_support" | "--elevate" | "--run-as-system"
         )
     });
-    match command {
+    if command == Some("--silent-install")
+        && args
+            .iter()
+            .any(|arg| matches!(arg.as_str(), "--elevate" | "--run-as-system"))
+    {
+        return Err(
+            "Silent installation cannot be combined with a portable service bootstrap flag.",
+        );
+    }
+    Ok(match command {
         Some("--silent-install") => Some(InstallMode::Silent),
         Some("--install") => Some(InstallMode::Gui),
         None if click_setup => Some(InstallMode::Gui),
         _ => None,
-    }
+    })
 }
 
 #[cfg(any(windows, test))]
 fn refused_install(
     mode: Option<InstallMode>,
     gui_policy_in_payload: bool,
-    msi_installed: impl FnOnce() -> std::io::Result<bool>,
-) -> std::io::Result<Option<InstallMode>> {
+    msi_installed: impl FnOnce() -> bool,
+) -> Option<InstallMode> {
     match mode {
-        Some(InstallMode::Gui) if gui_policy_in_payload => Ok(None),
-        Some(mode) if msi_installed()? => Ok(Some(mode)),
-        _ => Ok(None),
+        Some(InstallMode::Gui) if gui_policy_in_payload => None,
+        Some(mode) if msi_installed() => Some(mode),
+        _ => None,
     }
 }
 
@@ -310,7 +319,7 @@ fn execute(path: PathBuf, args: Vec<String>, _ui: bool) {
             .stderr(Stdio::inherit());
     }
     #[cfg(windows)]
-    if install_mode(&args, false) == Some(InstallMode::Silent) {
+    if install_mode(&args, false) == Ok(Some(InstallMode::Silent)) {
         cmd.env("RUSTDESK_WAITING_INSTALLER_PID", std::process::id().to_string());
         match cmd.status() {
             Ok(status) => std::process::exit(status.code().unwrap_or(1)),
@@ -361,9 +370,9 @@ fn main() -> Result<(), String> {
     }
 
     let mut ui = false;
-    let reader = BinaryReader::new()?;
     #[cfg(windows)]
-    let mode = install_mode(&args, click_setup);
+    let mode = install_mode(&args, click_setup)?;
+    let reader = BinaryReader::new()?;
     #[cfg(windows)]
     // Signed custom settings can turn --install into an ordinary portable launch.
     let gui_policy_in_payload = mode == Some(InstallMode::Gui)
@@ -371,8 +380,7 @@ fn main() -> Result<(), String> {
     #[cfg(windows)]
     if let Some(refused) = refused_install(mode, gui_policy_in_payload, || {
         win::msi_installed(&app_dir_name(&reader.exe))
-    }).map_err(|err| format!("Cannot check MSI installation: {err}"))?
-    {
+    }) {
         let message = win::msi_required_message();
         if refused == InstallMode::Gui {
             native_windows_gui::simple_message(&app_dir_name(&reader.exe), message);
@@ -410,58 +418,78 @@ mod win {
     pub const RUNTIME_BROKER_EXE: &'static str = "C:\\Windows\\System32\\RuntimeBroker.exe";
     pub const WIN_TOPMOST_INJECTED_PROCESS_EXE: &'static str = "RuntimeBroker_rustdesk.exe";
 
-    pub(super) fn msi_installed(product: &str) -> std::io::Result<bool> {
-        use winreg::{enums::*, RegKey};
+    pub(super) fn msi_installed(product: &str) -> bool {
+        use std::io::ErrorKind;
+        use winreg::{enums::HKEY_LOCAL_MACHINE, RegKey};
         let machine = RegKey::predef(HKEY_LOCAL_MACHINE);
-        msi_marker_in_views(product, |key, view| {
-            match machine
-                .open_subkey_with_flags(key, KEY_QUERY_VALUE | view)
-                .and_then(|key| key.get_value::<u32, _>("WindowsInstaller"))
-            {
-                Ok(value) => Ok(Some(value)),
-                Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
-                Err(err) => Err(err),
-            }
+        msi_owner(product, |path| {
+            let key = match machine.open_subkey(path) {
+                Ok(key) => key,
+                Err(err) if err.kind() == ErrorKind::NotFound => return Ok(None),
+                Err(err) => return Err(err),
+            };
+            let location = match key.get_value::<String, _>("InstallLocation") {
+                Ok(location) => location,
+                Err(err) if err.kind() == ErrorKind::NotFound => String::new(),
+                Err(err) => return Err(err),
+            };
+            Ok(Some((
+                location,
+                key.get_value::<u32, _>("WindowsInstaller").ok(),
+            )))
         })
     }
 
-    fn msi_marker_in_views(
+    fn msi_owner(
         product: &str,
-        mut read: impl FnMut(&str, u32) -> std::io::Result<Option<u32>>,
-    ) -> std::io::Result<bool> {
-        use winreg::enums::{KEY_WOW64_32KEY, KEY_WOW64_64KEY};
-        let uninstall = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
-        let keys = [
+        mut read: impl FnMut(&str) -> std::io::Result<Option<(String, Option<u32>)>>,
+    ) -> bool {
+        // Match get_valid_subkey's order and native registry view. Even its final
+        // fallback needs a location for the wrapper to refuse before extraction.
+        let uninstall = r"Microsoft\Windows\CurrentVersion\Uninstall";
+        let is1 = "{54E86BC2-6C85-41F3-A9EB-1A94AC9B1F93}_is1";
+        for key in [
             format!(r"Software\{product}\InstallState\{product}"),
-            format!(r"{uninstall}\{{54E86BC2-6C85-41F3-A9EB-1A94AC9B1F93}}_is1"),
-            format!(r"{uninstall}\{product}"),
-        ];
-        for key in keys {
-            for view in [KEY_WOW64_64KEY, KEY_WOW64_32KEY] {
-                if read(&key, view)? == Some(1) {
-                    return Ok(true);
-                }
+            format!(r"Software\{uninstall}\{is1}"),
+            format!(r"Software\Wow6432Node\{uninstall}\{is1}"),
+            format!(r"Software\Wow6432Node\{uninstall}\{product}"),
+            format!(r"Software\{uninstall}\{product}"),
+        ] {
+            match read(&key) {
+                Ok(None) => continue,
+                Ok(Some((location, marker))) if !location.is_empty() => return marker == Some(1),
+                Ok(Some(_)) => continue,
+                Err(_) => return false, // Ambiguous owner. The payload makes the final decision.
             }
         }
-        Ok(false)
+        false
     }
 
     #[test]
-    fn recognizes_current_and_legacy_msi_markers_in_either_view() {
-        use winreg::enums::{KEY_WOW64_32KEY, KEY_WOW64_64KEY};
-        for view in [KEY_WOW64_64KEY, KEY_WOW64_32KEY] {
-            for suffix in [
-                r"\example\InstallState\example",
-                r"\Uninstall\example",
-                r"\Uninstall\{54E86BC2-6C85-41F3-A9EB-1A94AC9B1F93}_is1",
-            ] {
-                assert!(msi_marker_in_views("example", |key, v| Ok((v == view
-                    && key.ends_with(suffix))
-                .then_some(1)))
-                .unwrap());
-            }
-        }
-        assert!(!msi_marker_in_views("example", |_, _| Ok(Some(0))).unwrap());
+    fn active_exe_and_orphaned_msi_use_payload_precedence() {
+        let probe = |msi_location: &str, exe_marker| {
+            msi_owner("example", |key| {
+                Ok(match key {
+                    r"Software\example\InstallState\example" => {
+                        Some((msi_location.to_owned(), Some(1)))
+                    }
+                    r"Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall\example" => {
+                        Some((r"C:\Example".to_owned(), exe_marker))
+                    }
+                    r"Software\Microsoft\Windows\CurrentVersion\Uninstall\example" => {
+                        Some((r"C:\LowerPriority".to_owned(), Some(1)))
+                    }
+                    _ => None,
+                })
+            })
+        };
+        assert!(!probe("", Some(0)));
+        assert!(!probe("", None));
+        assert!(probe("", Some(1)));
+        assert!(probe(r"C:\Managed", Some(0)));
+        assert!(!msi_owner("example", |_| Err(
+            std::io::ErrorKind::PermissionDenied.into()
+        )));
     }
 
     pub(super) fn msi_required_message() -> &'static str {
@@ -534,17 +562,18 @@ mod meta_tests {
 
     #[test]
     fn refuses_msi_installs_before_unpacking_and_skips_probe_for_other_commands() {
-        assert_eq!(refused_install(Some(InstallMode::Gui), true,
-            || panic!("custom GUI policy is interpreted by the payload")).unwrap(), None);
+        assert_eq!(
+            refused_install(Some(InstallMode::Gui), true, || panic!(
+                "custom GUI policy is interpreted by the payload"
+            )),
+            None
+        );
         for mode in [InstallMode::Gui, InstallMode::Silent] {
-            assert_eq!(
-                refused_install(Some(mode), false, || Ok(true)).unwrap(),
-                Some(mode)
-            );
-            assert_eq!(refused_install(Some(mode), false, || Ok(false)).unwrap(), None);
+            assert_eq!(refused_install(Some(mode), false, || true), Some(mode));
+            assert_eq!(refused_install(Some(mode), false, || false), None);
         }
         assert_eq!(
-            refused_install(None, false, || panic!("non-install probed the registry")).unwrap(),
+            refused_install(None, false, || panic!("non-install probed the registry")),
             None
         );
     }
@@ -556,6 +585,7 @@ mod meta_tests {
                 &args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>(),
                 click,
             )
+            .unwrap()
         };
         assert_eq!(
             mode(&["--no-server", "--silent-install"], false),
@@ -578,6 +608,15 @@ mod meta_tests {
             vec!["--connect", "--silent-install"],
         ] {
             assert_eq!(mode(&args, false), None);
+        }
+    }
+
+    #[test]
+    fn rejects_silent_portable_service_bootstrap() {
+        for flag in ["--elevate", "--run-as-system"] {
+            for args in [[flag, "--silent-install"], ["--silent-install", flag]] {
+                assert!(install_mode(&args.map(str::to_owned), false).is_err());
+            }
         }
     }
 
