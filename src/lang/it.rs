@@ -837,7 +837,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("login_account_official_tip", ""),
         ("login_account_custom_tip", ""),
         ("install_msi_instead_tip", ""),
-    ].iter().cloned().collect();
         ("username-login-disabled-oidc-unavailable", "L'accesso con utente e password è disabilitato e non sono disponibili metodi di accesso OIDC."),
         ("Use DRM screen capture", "Usa cattura schermo DRM"),
         ("drm-capture-tip", "Cattura lo schermo direttamente dalla scheda grafica tramite il servizio RustDesk, senza il prompt di condivisione dello schermo Wayland, anche al login schermo. Potrebbe non funzionare con tutti i dispositivi; se le connessioni chiedono ancora di condividere lo schermo, disabilita questa opzione o usa X11. La modifica di questa opzione disconnetterà le sessioni attuali."),
