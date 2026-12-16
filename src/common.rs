@@ -2618,7 +2618,9 @@ include!(concat!(env!("OUT_DIR"), "/builtin_server.rs"));
 fn builtin_server() -> &'static [(&'static str, String)] {
     static SERVER: std::sync::OnceLock<Vec<(&'static str, String)>> = std::sync::OnceLock::new();
     SERVER.get_or_init(|| {
-        let bytes: Vec<u8> = BUILTIN_SERVER_MASKED
+        // Opaque to the optimizer, which would otherwise unmask it at compile time and put the
+        // plain text in the binary.
+        let bytes: Vec<u8> = std::hint::black_box(BUILTIN_SERVER_MASKED)
             .iter()
             .enumerate()
             .map(|(i, b)| b ^ (i as u8).wrapping_mul(73).wrapping_add(0x5a))
