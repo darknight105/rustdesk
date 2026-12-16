@@ -57,8 +57,8 @@ class _ServerModeSwitchState extends State<ServerModeSwitch> {
   }
 
   void _editCustom() => showServerSettings(gFFI.dialogManager, (_) {
-    _refresh();
-  });
+        _refresh();
+      });
 
   Future<void> _change(String to) async {
     if (_changing || to == _mode) return;
@@ -135,37 +135,56 @@ class _ServerModeSwitchState extends State<ServerModeSwitch> {
   }
 
   Widget _help(BuildContext context) => Tooltip(
-    message: translate('server_mode_tip'),
-    waitDuration: const Duration(milliseconds: 200),
-    child: Icon(
-      Icons.help_outline_outlined,
-      size: 16,
-      color: Theme.of(context).textTheme.titleLarge?.color?.withOpacity(0.5),
-    ),
-  );
+        // Plain `message` text would run in one line across the whole window.
+        richMessage: WidgetSpan(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 320),
+            child: Text(
+              translate('server_mode_tip').replaceAll('\n', '\n\n'),
+              style: TextStyle(
+                  fontSize: 12,
+                  height: 1.4,
+                  color: Theme.of(context).textTheme.bodyMedium?.color),
+            ),
+          ),
+        ),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: Theme.of(context).cardColor,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: Theme.of(context).dividerColor),
+        ),
+        waitDuration: const Duration(milliseconds: 200),
+        child: Icon(
+          Icons.help_outline_outlined,
+          size: 16,
+          color:
+              Theme.of(context).textTheme.titleLarge?.color?.withOpacity(0.5),
+        ),
+      );
 
   /// What the user has to know or do about the server in use, if anything.
   Widget _notice() => Obx(() {
-    final loggedIn = gFFI.userModel.userName.value.isNotEmpty;
-    final String text, action;
-    final VoidCallback onTap;
-    if (_mode == 'public' && !loggedIn && !bind.isDisableAccount()) {
-      text = translate('official_server_login_tip');
-      action = translate('Login');
-      onTap = () => loginDialog();
-    } else if (_mode == 'custom') {
-      text = translate('custom_server_in_use_tip');
-      action = translate('Edit');
-      onTap = _editCustom;
-    } else {
-      return const Offstage();
-    }
-    return _NoticeText(
-      text: text,
-      action: action,
-      onTap: onTap,
-    ).marginOnly(top: 8);
-  });
+        final loggedIn = gFFI.userModel.userName.value.isNotEmpty;
+        final String text, action;
+        final VoidCallback onTap;
+        if (_mode == 'public' && !loggedIn && !bind.isDisableAccount()) {
+          text = translate('official_server_login_tip');
+          action = translate('Login');
+          onTap = () => loginDialog();
+        } else if (_mode == 'custom') {
+          text = translate('custom_server_in_use_tip');
+          action = translate('Edit');
+          onTap = _editCustom;
+        } else {
+          return const Offstage();
+        }
+        return _NoticeText(
+          text: text,
+          action: action,
+          onTap: onTap,
+        ).marginOnly(top: 8);
+      });
 
   @override
   Widget build(BuildContext context) {
