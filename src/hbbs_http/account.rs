@@ -255,7 +255,10 @@ impl OidcSession {
         auth_attempt: u64,
     ) {
         let auth_request_res = Self::auth(&api_server, &op, &id, &uuid);
-        log::info!("Request oidc auth result: {:?}", &auth_request_res);
+        log::info!(
+            "Request oidc auth result: {}",
+            crate::common::hide_builtin_server(format!("{:?}", &auth_request_res))
+        );
         if !Self::auth_attempt_is_current(auth_attempt) {
             return;
         }
@@ -274,7 +277,11 @@ impl OidcSession {
                 return;
             }
             Err(err) => {
-                Self::set_state_if_current(auth_attempt, REQUESTING_ACCOUNT_AUTH, err.to_string());
+                Self::set_state_if_current(
+                    auth_attempt,
+                    REQUESTING_ACCOUNT_AUTH,
+                    crate::common::hide_builtin_server(err.to_string()),
+                );
                 return;
             }
         };
@@ -299,6 +306,11 @@ impl OidcSession {
                 Ok(HbbHttpResponse::<_>::Data(auth_body)) => {
                     let mut session = OIDC_SESSION.write().unwrap();
                     if !session.is_current_auth_attempt(auth_attempt) {
+                        return;
+                    }
+                    if crate::ui_interface::get_api_server() != api_server {
+                        // This login belongs to the server in use before a switch.
+                        session.set_state(WAITING_ACCOUNT_AUTH, "Server changed".to_owned());
                         return;
                     }
                     if auth_body.r#type == "access_token" {

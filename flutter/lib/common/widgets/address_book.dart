@@ -432,7 +432,7 @@ class _AddressBookState extends State<AddressBook> {
       filterMenuItem(),
       if (!gFFI.abModel.legacyMode.value && canWrite)
         MenuEntryDivider<String>(),
-      if (!gFFI.abModel.legacyMode.value && canWrite)
+      if (!gFFI.abModel.legacyMode.value && canWrite && !usingBuiltinServer())
         getEntry(translate("ab_web_console_tip"), () async {
           final url = await bind.mainGetApiServer();
           if (await canLaunchUrlString(url)) {

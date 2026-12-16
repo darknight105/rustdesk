@@ -90,8 +90,37 @@ fn install_android_deps() {
     println!("cargo:rustc-link-lib=OpenSLES");
 }
 
+// The built-in server comes from the build environment as "id|relay|api|key", so that neither the
+// source nor the settings name it. It is masked only to keep it out of a plain text search of
+// the binary: whoever runs the program can still see which host it talks to.
+fn gen_builtin_server() {
+    const PLACEHOLDER: &str = "hbbs.invalid|hbbs.invalid|https://api.invalid|AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+    println!("cargo:rerun-if-env-changed=LANES_BUILTIN_SERVER");
+    let value = std::env::var("LANES_BUILTIN_SERVER")
+        .ok()
+        .map(|x| x.trim().to_owned())
+        .filter(|x| !x.is_empty())
+        .unwrap_or_else(|| PLACEHOLDER.to_owned());
+    assert!(
+        value.split('|').count() == 4 && value.split('|').all(|x| !x.is_empty()),
+        "LANES_BUILTIN_SERVER must be id|relay|api|key"
+    );
+    let masked: Vec<u8> = value
+        .bytes()
+        .enumerate()
+        .map(|(i, b)| b ^ (i as u8).wrapping_mul(73).wrapping_add(0x5a))
+        .collect();
+    let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    std::fs::write(
+        out.join("builtin_server.rs"),
+        format!("const BUILTIN_SERVER_MASKED: &[u8] = &{masked:?};\n"),
+    )
+    .unwrap();
+}
+
 fn main() {
     hbb_common::gen_version();
+    gen_builtin_server();
     install_android_deps();
     #[cfg(all(windows, feature = "inline"))]
     build_manifest();

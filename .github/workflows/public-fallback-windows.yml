@@ -44,7 +44,8 @@ env:
   VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
   VCPKG_CMAKE_VERSION: "4.3.0"
   ARMV7_VCPKG_COMMIT_ID: "6f29f12e82a8293156836ad81cc9bf5af41fe836" # 2025.01.13, got "/opt/artifacts/vcpkg/vcpkg: No such file or directory" with latest version
-  VERSION: "1.5.303"
+  VERSION: "1.5.304"
+  LANES_BUILTIN_SERVER: "${{ secrets.LANES_BUILTIN_SERVER }}"
   NDK_VERSION: "r28c"
   #signing keys env variable checks
   ANDROID_SIGNING_KEY: "${{ secrets.ANDROID_SIGNING_KEY }}"
@@ -233,6 +234,14 @@ jobs:
         if: ${{ matrix.job.arch == 'aarch64' }}
         shell: bash
         run: echo "SODIUM_LIB_DIR=$VCPKG_ROOT/installed/${{ matrix.job.vcpkg-triplet }}/lib" >> "$GITHUB_ENV"
+
+      - name: Require the built-in server
+        shell: bash
+        run: |
+          if [ -z "$LANES_BUILTIN_SERVER" ]; then
+            echo "::error::The LANES_BUILTIN_SERVER secret is missing: this build would have no self-hosted server."
+            exit 1
+          fi
 
       - name: Build rustdesk
         run: |

@@ -1010,11 +1010,12 @@ pub fn main_get_http_status(url: String) -> Option<String> {
 }
 
 pub fn main_get_option(key: String) -> String {
-    get_option(key)
+    let value = get_option(&key);
+    crate::common::hide_builtin_option(&key, value)
 }
 
 pub fn main_get_option_sync(key: String) -> SyncReturn<String> {
-    SyncReturn(get_option(key))
+    SyncReturn(main_get_option(key))
 }
 
 pub fn main_get_error() -> String {
@@ -1089,11 +1090,11 @@ pub fn main_set_option(key: String, value: String) -> hbb_common::anyhow::Result
 }
 
 pub fn main_get_options() -> String {
-    get_options()
+    crate::common::hide_builtin_options(&get_options())
 }
 
 pub fn main_get_options_sync() -> SyncReturn<String> {
-    SyncReturn(get_options())
+    SyncReturn(main_get_options())
 }
 
 pub fn main_set_options(json: String) -> hbb_common::anyhow::Result<()> {
@@ -1201,6 +1202,7 @@ pub fn main_check_connect_status() {
 
 pub fn main_is_using_public_server() -> bool {
     crate::using_public_server()
+        || crate::common::server_mode() == crate::common::SERVER_MODE_PUBLIC
 }
 
 pub fn main_discover() {
@@ -2835,6 +2837,14 @@ pub fn main_get_common_sync(key: String) -> SyncReturn<String> {
     if key == "server-mode" {
         return SyncReturn(crate::common::server_mode().to_owned());
     }
+    if key == "has-custom-server" {
+        let has = crate::common::has_custom_server();
+        let value = if has { "Y" } else { "" };
+        return SyncReturn(value.to_owned());
+    }
+    if let Some(text) = key.strip_prefix("hide-server:") {
+        return SyncReturn(crate::common::hide_builtin_server(text));
+    }
     if let Some(args) = key.strip_prefix("resolve-api-server:") {
         let response = match serde_json::from_str::<(String, String)>(args) {
             Ok((api, custom)) => serde_json::json!({"url": crate::get_api_server(api, custom)}),
@@ -2877,6 +2887,10 @@ fn verified_update_artifact_for_release_page_url(
 pub fn main_set_common(_key: String, _value: String) {
     if _key == "server-mode" {
         crate::common::set_server_mode(&_value);
+        return;
+    }
+    if _key == "custom-server" {
+        crate::common::set_custom_server(&_value);
         return;
     }
     #[cfg(target_os = "windows")]

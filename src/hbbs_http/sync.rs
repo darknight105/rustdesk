@@ -244,7 +244,7 @@ async fn start_hbbs_sync_async() {
                 v["modified_at"] = json!(modified_at);
                 let response = crate::post_request(url.clone(), v.to_string(), "").await;
                 if let Err(err) = &response {
-                    hbb_common::throttled_log!(API_LOG_INTERVAL, warn, "Heartbeat failed: {err:?}");
+                    hbb_common::throttled_log!(API_LOG_INTERVAL, warn, "Heartbeat failed: {}", crate::common::hide_builtin_server(format!("{err:?}")));
                 }
                 if let Ok(s) = response {
                     if let Ok(mut rsp) = serde_json::from_str::<HashMap::<&str, Value>>(&s) {

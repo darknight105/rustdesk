@@ -67,7 +67,8 @@ impl Session {
             .map(|(_, server, _)| vec![server.clone()])
             .unwrap_or_else(Config::get_rendezvous_servers);
         servers.sort();
-        let namespace = serde_json::to_string(&servers)?;
+        // Kept in the peer's config file.
+        let namespace = crate::common::hide_builtin_server(serde_json::to_string(&servers)?);
         let credentials = Credentials::new(login.get_id().to_owned(), namespace, key)?;
         Ok(Self {
             credentials: Some(credentials),
@@ -200,8 +201,10 @@ impl Credentials {
         if value.is_empty() {
             return Ok(None);
         }
-        let saved: SavedToken = serde_json::from_str(value)
+        let mut saved: SavedToken = serde_json::from_str(value)
             .map_err(|_| anyhow!("Invalid stored trusted-device credential"))?;
+        // Saved before the built-in server was kept out of the file.
+        saved.issuer.namespace = crate::common::hide_builtin_server(&saved.issuer.namespace);
         if saved.issuer != self.issuer {
             return Ok(None);
         }

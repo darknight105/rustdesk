@@ -182,9 +182,12 @@ fn create_http_client_with_url_(
             match (tls_type, is_tls_type_cached, danger_accept_invalid_cert) {
                 (TlsType::Rustls, _, None) => {
                     log::warn!(
+                        "{}",
+                        crate::common::hide_builtin_server(format!(
                         "Failed to connect to server {} with rustls-tls: {:?}, trying accept invalid cert",
                         tls_url,
                         e
+                        ))
                     );
                     client = create_http_client_with_url_(
                         url,
@@ -197,9 +200,12 @@ fn create_http_client_with_url_(
                 }
                 (TlsType::Rustls, false, Some(_)) => {
                     log::warn!(
+                        "{}",
+                        crate::common::hide_builtin_server(format!(
                         "Failed to connect to server {} with rustls-tls: {:?}, trying native-tls",
                         tls_url,
                         e
+                        ))
                     );
                     client = create_http_client_with_url_(
                         url,
@@ -212,9 +218,12 @@ fn create_http_client_with_url_(
                 }
                 (TlsType::NativeTls, _, None) => {
                     log::warn!(
+                        "{}",
+                        crate::common::hide_builtin_server(format!(
                         "Failed to connect to server {} with native-tls: {:?}, trying accept invalid cert",
                         tls_url,
                         e
+                        ))
                     );
                     client = create_http_client_with_url_(
                         url,
@@ -227,26 +236,35 @@ fn create_http_client_with_url_(
                 }
                 _ => {
                     log::error!(
+                        "{}",
+                        crate::common::hide_builtin_server(format!(
                         "Failed to connect to server {} with {:?}, err: {:?}.",
                         tls_url,
                         tls_type,
                         e
+                        ))
                     );
                 }
             }
         } else {
             log::warn!(
+                "{}",
+                crate::common::hide_builtin_server(format!(
                 "Failed to connect to server {} with {:?}, err: {}.",
                 tls_url,
                 tls_type,
                 e
+                ))
             );
         }
     } else {
         log::info!(
+            "{}",
+            crate::common::hide_builtin_server(format!(
             "Successfully connected to server {} with {:?}",
             tls_url,
             tls_type
+            ))
         );
         upsert_tls_cache(
             tls_url,
@@ -320,9 +338,12 @@ async fn create_http_client_async_with_url_(
         match (tls_type, is_tls_type_cached, danger_accept_invalid_cert) {
             (TlsType::Rustls, _, None) => {
                 log::warn!(
+                    "{}",
+                    crate::common::hide_builtin_server(format!(
                     "Failed to connect to server {} with rustls-tls: {:?}, trying accept invalid cert",
                     tls_url,
                     e
+                    ))
                 );
                 client = create_http_client_async_with_url_(
                     url,
@@ -336,9 +357,12 @@ async fn create_http_client_async_with_url_(
             }
             (TlsType::Rustls, false, Some(_)) => {
                 log::warn!(
+                    "{}",
+                    crate::common::hide_builtin_server(format!(
                     "Failed to connect to server {} with rustls-tls: {:?}, trying native-tls",
                     tls_url,
                     e
+                    ))
                 );
                 client = create_http_client_async_with_url_(
                     url,
@@ -352,9 +376,12 @@ async fn create_http_client_async_with_url_(
             }
             (TlsType::NativeTls, _, None) => {
                 log::warn!(
+                    "{}",
+                    crate::common::hide_builtin_server(format!(
                     "Failed to connect to server {} with native-tls: {:?}, trying accept invalid cert",
                     tls_url,
                     e
+                    ))
                 );
                 client = create_http_client_async_with_url_(
                     url,
@@ -368,18 +395,24 @@ async fn create_http_client_async_with_url_(
             }
             _ => {
                 log::error!(
+                    "{}",
+                    crate::common::hide_builtin_server(format!(
                     "Failed to connect to server {} with {:?}, err: {:?}.",
                     tls_url,
                     tls_type,
                     e
+                    ))
                 );
             }
         }
     } else {
         log::info!(
+            "{}",
+            crate::common::hide_builtin_server(format!(
             "Successfully connected to server {} with {:?}",
             tls_url,
             tls_type
+            ))
         );
         upsert_tls_cache(
             tls_url,

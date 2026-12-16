@@ -103,7 +103,11 @@ class AbModel {
     _pulledOnce = false;
     await bind.mainClearAb();
     listInitialized = false;
+    _maxPeerOneAb = 0;
+    _callbackPeerUpdate();
   }
+
+  bool get pulling => _pulling;
 
   void clearPullErrors() {
     _listPullError.value = '';

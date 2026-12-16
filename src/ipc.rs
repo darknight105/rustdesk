@@ -2011,7 +2011,7 @@ async fn get_options_(ms_timeout: u64) -> ResultType<HashMap<String, String>> {
     let mut c = connect(ms_timeout, "").await?;
     c.send(&Data::Options(None)).await?;
     if let Some(Data::Options(Some(value))) = c.next_timeout(ms_timeout).await? {
-        Config::set_options(value.clone());
+        Config::set_options(crate::common::without_builtin_server(value.clone()));
         Ok(value)
     } else {
         Ok(Config::get_options())

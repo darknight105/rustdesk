@@ -569,6 +569,7 @@ class _PeerTabPageState extends State<PeerTabPage>
   bool _showWebConsole(PeerTabModel model) =>
       model.currentTab == PeerTabIndex.ab.index &&
       gFFI.userModel.isLogin &&
+      !usingBuiltinServer() &&
       !gFFI.abModel.legacyMode.value &&
       gFFI.abModel.current.canWrite();
 

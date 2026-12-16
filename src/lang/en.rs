@@ -292,9 +292,14 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("api_server_empty_tip", "With API Server empty, your custom server defaults to HTTP. Contact your administrator to enable HTTPS."),
         ("android-logs-folder-tip", "Choose Android → media to store log files."),
         ("install-directory-not-empty-tip", "The selected folder is not empty. Installation may delete existing data. Consider choosing a different folder."),
-        ("server_mode_self_hosted_tip", "Company server. Supports Lanes web control and remote assistance. Do not log in to an account."),
-        ("server_mode_official_tip", "Use only when the company server is unavailable. Log in to an official account (Google or GitHub) to control other devices. Connections work only from this app, Lanes web control is unavailable, and the controlled computer must run this build. Switch back to the self-hosted server when done."),
-        ("server_mode_overwrite_custom_tip", "This replaces the custom server settings on this device."),
+        ("Official server (emergency)", "Official server"),
+        ("Self-hosted server (default)", "Self-hosted server"),
+        ("server_mode_tip", "Self-hosted server: company computers. No login in this app; to control from the Lanes website, log in to Lanes first. Either way the other side accepts, or its password is used.\nOfficial server: other people's RustDesk. To control, log in to an official account (Google, GitHub or Microsoft) first. Lanes cannot control this computer meanwhile.\nCustom server: the server you entered in Settings > Network. Whether it needs a login is up to that server."),
+        ("official_server_login_tip", "Log in to an official account before connecting to others."),
+        ("custom_server_in_use_tip", "Using the server you entered."),
+        ("login_account_self_hosted_tip", "Enter your company remote account (CortenDesk) and its password. Ask your company administrator for it. It is not your Lanes or Google account. Logging in only syncs the address book; you can connect without it."),
+        ("login_account_official_tip", "Use Google, GitHub or Microsoft below, with your own account. The username and password fields are only for an existing official RustDesk account. Company and Lanes accounts do not work here."),
+        ("login_account_custom_tip", "Enter an account of that server. Ask whoever runs it."),
         ("install_msi_instead_tip", "This PC already uses the MSI installation. Run the .msi file to upgrade RustDesk"),
     ].iter().cloned().collect();
 }

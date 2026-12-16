@@ -628,6 +628,49 @@ class LoginWidgetOP extends StatelessWidget {
   }
 }
 
+/// Which account the server in use expects, and who gives it out.
+class _AccountKindTip extends StatelessWidget {
+  const _AccountKindTip({Key? key}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final String server, tip;
+    switch (bind.mainGetCommonSync(key: 'server-mode')) {
+      case 'builtin':
+        server = 'Self-hosted server (default)';
+        tip = 'login_account_self_hosted_tip';
+        break;
+      case 'public':
+        server = 'Official server (emergency)';
+        tip = 'login_account_official_tip';
+        break;
+      default:
+        server = 'Custom server';
+        tip = 'login_account_custom_tip';
+    }
+    return Container(
+      width: 360,
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(8),
+        color: MyTheme.accent.withOpacity(0.1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('${translate('Current server')}: ${translate(server)}',
+              style:
+                  const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
+          const SizedBox(height: 4),
+          Text(translate(tip),
+              style: const TextStyle(fontSize: 12, height: 1.4)),
+        ],
+      ),
+    );
+  }
+}
+
 class LoginWidgetUserPass extends StatelessWidget {
   final TextEditingController username;
   final TextEditingController pass;
@@ -975,6 +1018,7 @@ Future<bool?> _openLoginDialog() async {
           const SizedBox(
             height: 8.0,
           ),
+          if (!isWeb) const _AccountKindTip(),
           LoginWidgetUserPass(
             username: username,
             pass: password,

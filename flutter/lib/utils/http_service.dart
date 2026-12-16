@@ -6,10 +6,53 @@ import '../models/platform_model.dart';
 import 'package:flutter_hbb/common.dart';
 export 'package:http/http.dart' show Response;
 
+const kServerChangedError = 'Server changed';
+
 enum HttpMethod { get, post, put, delete }
 
 class HttpService {
   Future<http.Response> sendRequest(
+    Uri url,
+    HttpMethod method, {
+    Map<String, String>? headers,
+    dynamic body,
+  }) async {
+    final apiServer = isDesktop ? await bind.mainGetApiServer() : '';
+    final forApiServer = _isUnder(url, apiServer);
+    if (isDesktop &&
+        !forApiServer &&
+        (headers?.containsKey('Authorization') ?? false)) {
+      // A later page of a list begun before a switch: the login is the next server's by now.
+      throw Exception(kServerChangedError);
+    }
+    try {
+      final response =
+          await _sendRequest(url, method, headers: headers, body: body);
+      if (forApiServer && await bind.mainGetApiServer() != apiServer) {
+        // Its answer, a login or a 401 among them, is not about the server now in use.
+        throw Exception(kServerChangedError);
+      }
+      return response;
+    } catch (e) {
+      // Callers show these texts, and a transport error names the URL.
+      final text = e.toString();
+      final shown = hideBuiltinServer(text);
+      if (shown == text) rethrow;
+      throw Exception(shown);
+    }
+  }
+
+  static bool _isUnder(Uri url, String apiServer) {
+    final api = Uri.tryParse(apiServer);
+    if (api == null || api.host.isEmpty) return false;
+    final base = api.path.endsWith('/') ? api.path : '${api.path}/';
+    return url.scheme == api.scheme &&
+        url.host == api.host &&
+        url.port == api.port &&
+        '${url.path}/'.startsWith(base);
+  }
+
+  Future<http.Response> _sendRequest(
     Uri url,
     HttpMethod method, {
     Map<String, String>? headers,

@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common/widgets/connection_page_title.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/widgets/popup_menu.dart';
+import 'package:flutter_hbb/desktop/widgets/server_mode_switch.dart';
 import 'package:flutter_hbb/models/state_model.dart';
 import 'package:get/get.dart';
 import 'package:url_launcher/url_launcher_string.dart';
@@ -83,7 +84,8 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
           child: Offstage(
             offstage: !(!_svcStopped.value &&
                 stateGlobal.svcStatus.value == SvcStatus.ready &&
-                _svcIsUsingPublicServer.value),
+                _svcIsUsingPublicServer.value &&
+                _svcServerMode.value != 'public'),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
@@ -344,11 +346,33 @@ class _ConnectionPageState extends State<ConnectionPage>
         Expanded(
             child: Column(
           children: [
-            Row(
-              children: [
-                Flexible(child: _buildRemoteIDTextField(context)),
-              ],
-            ).marginOnly(top: 22),
+            LayoutBuilder(builder: (context, constraints) {
+              if (!ServerModeSwitch.available) {
+                return Row(children: [
+                  Flexible(child: _buildRemoteIDTextField(context)),
+                ]);
+              }
+              const idBoxWidth = 320.0 + 20 * 2;
+              if (constraints.maxWidth >=
+                  idBoxWidth + 12 + ServerModeSwitch.width) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _buildRemoteIDTextField(context),
+                    const SizedBox(width: 12),
+                    const ServerModeSwitch(),
+                  ],
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildRemoteIDTextField(context),
+                  const SizedBox(height: 8),
+                  const ServerModeSwitch(compact: true),
+                ],
+              );
+            }).marginOnly(top: 22),
             SizedBox(height: 12),
             Divider().paddingOnly(right: 12),
             Expanded(child: PeerTabPage()),

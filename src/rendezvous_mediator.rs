@@ -312,6 +312,8 @@ impl RendezvousMediator {
         SHOULD_EXIT.store(true, Ordering::SeqCst);
         MANUAL_RESTARTED.store(true, Ordering::SeqCst);
         MANUAL_RESTART_NOTIFY.notify_waiters();
+        // The states are of the server that may just have been left.
+        Config::reset_online();
         log::info!("server restart");
     }
 
@@ -371,7 +373,7 @@ impl RendezvousMediator {
                             let started = Instant::now();
                             let mut retry_after = CONNECT_TIMEOUT;
                             if let Err(err) = Self::start(server.clone(), host.clone()).await {
-                                let err = format!("rendezvous mediator error: {err}");
+                                let err = crate::common::hide_builtin_server(format!("rendezvous mediator error: {err}"));
                                 // When user reboot, there might be below error, waiting too long
                                 // (CONNECT_TIMEOUT 18s) will make user think there is bug
                                 if err.contains("10054") || err.contains("11001") {
@@ -397,7 +399,7 @@ impl RendezvousMediator {
                             // This server is down, the other one may well be up: only this
                             // one's state goes offline.
                             if !crate::is_public_fallback_host(&host) {
-                                Config::update_latency(&check_port(&host, RENDEZVOUS_PORT), -1);
+                                Config::update_latency(&crate::common::latency_host(&check_port(&host, RENDEZVOUS_PORT)), -1);
                             }
                             while !SHOULD_EXIT.load(Ordering::SeqCst)
                                 && (started.elapsed().as_millis() as u64) < retry_after
@@ -445,7 +447,7 @@ impl RendezvousMediator {
 
     pub async fn start_udp(server: ServerPtr, host: String) -> ResultType<()> {
         let host = check_port(&host, RENDEZVOUS_PORT);
-        log::info!("start udp: {host}");
+        log::info!("start udp: {}", crate::common::hide_builtin_server(&host));
         let (mut socket, mut addr) = new_udp_for(&host, CONNECT_TIMEOUT).await?;
         let mut rz = Self {
             addr: addr.clone(),
@@ -495,9 +497,9 @@ impl RendezvousMediator {
                 }
                 if (latency - old_latency).abs() > n || old_latency <= 0 {
                     if !fallback {
-                        Config::update_latency(&host, latency);
+                        Config::update_latency(&crate::common::latency_host(&host), latency);
                     }
-                    log::debug!("Latency of {}: {}ms", host, latency as f64 / 1000.);
+                    log::debug!("Latency of {}: {}ms", crate::common::hide_builtin_server(&host), latency as f64 / 1000.);
                     old_latency = latency;
                 }
             };
@@ -544,7 +546,7 @@ impl RendezvousMediator {
                             fails += 1;
                             if fails >= MAX_FAILS2 {
                                 if !fallback {
-                                    Config::update_latency(&host, -1);
+                                    Config::update_latency(&crate::common::latency_host(&host), -1);
                                 }
                                 old_latency = 0;
                                 if last_dns_check.elapsed().as_millis() as i64 > DNS_INTERVAL {
@@ -559,7 +561,7 @@ impl RendezvousMediator {
                                 }
                             } else if fails >= MAX_FAILS1 {
                                 if !fallback {
-                                    Config::update_latency(&host, 0);
+                                    Config::update_latency(&crate::common::latency_host(&host), 0);
                                 }
                                 old_latency = 0;
                             }
@@ -585,7 +587,7 @@ impl RendezvousMediator {
             Some(rendezvous_message::Union::RegisterPeerResponse(rpr)) => {
                 update_latency();
                 if rpr.request_pk {
-                    log::info!("request_pk received from {}", self.host);
+                    log::info!("request_pk received from {}", crate::common::hide_builtin_server(&self.host));
                     self.register_pk(sink).await?;
                 }
             }
@@ -683,7 +685,7 @@ impl RendezvousMediator {
 
     pub async fn start_tcp(server: ServerPtr, host: String) -> ResultType<()> {
         let host = check_port(&host, RENDEZVOUS_PORT);
-        log::info!("start tcp: {}", hbb_common::websocket::check_ws(&host));
+        log::info!("start tcp: {}", crate::common::hide_builtin_server(hbb_common::websocket::check_ws(&host)));
         let mut conn = connect_tcp(host.clone(), CONNECT_TIMEOUT).await?;
         let mut rz = Self {
             addr: conn.local_addr().into_target_addr()?,
@@ -706,9 +708,9 @@ impl RendezvousMediator {
                     .map(|x| x.elapsed().as_micros() as i64)
                     .unwrap_or(0);
                 if !fallback {
-                    Config::update_latency(&host, latency);
+                    Config::update_latency(&crate::common::latency_host(&host), latency);
                 }
-                log::debug!("Latency of {}: {}ms", host, latency as f64 / 1000.);
+                log::debug!("Latency of {}: {}ms", crate::common::hide_builtin_server(&host), latency as f64 / 1000.);
             };
             select! {
                 res = conn.next() => {
@@ -743,7 +745,7 @@ impl RendezvousMediator {
     }
 
     pub async fn start(server: ServerPtr, host: String) -> ResultType<()> {
-        log::info!("start rendezvous mediator of {}", host);
+        log::info!("start rendezvous mediator of {}", crate::common::hide_builtin_server(&host));
         //If the investment agent type is http or https, then tcp forwarding is enabled.
         if (cfg!(debug_assertions) && option_env!("TEST_TCP").is_some())
             || Config::is_proxy()
@@ -803,7 +805,7 @@ impl RendezvousMediator {
         log::info!(
             "create_relay requested from {:?}, relay_server: {}, uuid: {}, secure: {}",
             peer_addr,
-            relay_server,
+            crate::common::hide_builtin_server(&relay_server),
             uuid,
             secure,
         );
@@ -1394,7 +1396,7 @@ impl RendezvousMediator {
         {
             let mut solving = SOLVING_PK_MISMATCH.lock().await;
             if solving.is_empty() || *solving == self.host {
-                log::info!("UUID_MISMATCH received from {}", self.host);
+                log::info!("UUID_MISMATCH received from {}", crate::common::hide_builtin_server(&self.host));
                 Config::set_key_confirmed(false);
                 Config::update_id();
                 *solving = self.host.clone();

@@ -525,7 +525,8 @@ pub fn core_main() -> Option<CoreMainAction> {
             if crate::platform::is_installed() && is_root() {
                 if args.len() == 2 {
                     let options = crate::ipc::get_options();
-                    println!("{}", options.get(&args[1]).unwrap_or(&"".to_owned()));
+                    let value = options.get(&args[1]).cloned().unwrap_or_default();
+                    println!("{}", crate::common::hide_builtin_option(&args[1], value));
                 } else if args.len() == 3 {
                     crate::ipc::set_option(&args[1], &args[2]);
                 }
@@ -621,7 +622,10 @@ pub fn core_main() -> Option<CoreMainAction> {
                         }
                         let url = crate::ui_interface::get_api_server() + "/api/devices/cli";
                         match crate::post_request_sync(url, body.to_string(), &header) {
-                            Err(err) => println!("{}", err),
+                            Err(err) => println!(
+                                "{}",
+                                crate::common::hide_builtin_server(err.to_string())
+                            ),
                             Ok(text) => {
                                 if text.is_empty() {
                                     println!("Done!");
@@ -681,7 +685,7 @@ pub fn core_main() -> Option<CoreMainAction> {
                         std::process::exit(6);
                     }
                     crate::ui_interface::DeployResult::Error(err) => {
-                        println!("{}", err);
+                        println!("{}", crate::common::hide_builtin_server(&err));
                         std::process::exit(1);
                     }
                 }

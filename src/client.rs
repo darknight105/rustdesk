@@ -393,7 +393,8 @@ impl Client {
         let res = match Self::_start(peer, key, token, conn_type, interface.clone(), false).await {
             Err(err) if Self::may_fall_back_to_public(peer, &err.to_string(), &interface) => {
                 log::info!(
-                    "connecting to {peer} via the self-hosted server failed ({err}), trying the public server"
+                    "connecting to {peer} via the self-hosted server failed ({}), trying the public server",
+                    crate::common::hide_builtin_server(err.to_string())
                 );
                 interface.update_direct(None);
                 interface.update_received(false);
@@ -401,8 +402,14 @@ impl Client {
                     Ok(x) => Ok(x),
                     Err(public_err) => {
                         log::info!("the public server did not reach {peer} either: {public_err}");
-                        // Both routes failed: the self-hosted one is the error the user knows.
-                        Err(err)
+                        if public_err.to_string().to_lowercase().contains("not allowed") {
+                            // The public server knows the peer and wants a login. "ID does not
+                            // exist" from the self-hosted one would send the user the wrong way.
+                            Err(public_err)
+                        } else {
+                            // Both routes failed: the self-hosted one is the error the user knows.
+                            Err(err)
+                        }
                     }
                 }
             }
@@ -410,9 +417,12 @@ impl Client {
         };
         match res {
             Err(err) => {
-                let err_str = err.to_string();
+                let original = err.to_string();
+                let err_str = crate::common::hide_builtin_server(&original);
                 if err_str.starts_with("Failed") {
                     bail!(err_str + ": Please try later");
+                } else if err_str != original {
+                    bail!(err_str);
                 } else {
                     return Err(err);
                 }
@@ -505,10 +515,22 @@ impl Client {
         } else {
             interface.get_lch().read().unwrap().other_server.clone()
         };
+        // Read now: a port forward keeps the token it was started with across a server switch.
+        let account_token = match other_server.as_ref() {
+            Some((_, server, _)) if server == PUBLIC_SERVER => {
+                crate::common::public_account_token()
+            }
+            None if !token.is_empty() => crate::common::account_token(),
+            _ => String::new(),
+        };
         let (peer, other_server, key, token) = if let Some((a, b, c)) = other_server.as_ref() {
-            (a.as_ref(), b.as_ref(), c.as_ref(), "")
+            (a.as_ref(), b.as_ref(), c.as_ref(), account_token.as_str())
+        } else if crate::common::server_mode() == crate::common::SERVER_MODE_BUILTIN {
+            // The built-in server has no accounts and never answers the key exchange that a
+            // token asks for, so sending one stalls the connection until it times out.
+            (peer, "", key, "")
         } else {
-            (peer, "", key, token)
+            (peer, "", key, account_token.as_str())
         };
         let (rendezvous_server, servers, contained) = if other_server.is_empty() {
             crate::get_rendezvous_server(1_000).await
@@ -879,7 +901,10 @@ impl Client {
         } else if !contained {
             crate::refresh_rendezvous_server();
         }
-        log::info!("rendezvous server: {}", rendezvous_server);
+        log::info!(
+            "rendezvous server: {}",
+            crate::common::hide_builtin_server(&rendezvous_server)
+        );
         let mut socket = socket?;
         let mut my_addr = socket.local_addr();
         let mut signed_id_pk = Vec::new();
@@ -915,8 +940,8 @@ impl Client {
                 Err(err) => {
                     log::warn!(
                         "WebRTC signalling to {} cannot be encrypted, punching without WebRTC: {}",
-                        rendezvous_server,
-                        err
+                        crate::common::hide_builtin_server(&rendezvous_server),
+                        crate::common::hide_builtin_server(err.to_string())
                     );
                     webrtc_offerer = None;
                     socket = connect_tcp(&*rendezvous_server, CONNECT_TIMEOUT).await?;
@@ -1092,7 +1117,7 @@ impl Client {
                         log::info!(
                             "relay requested from peer, time used: {:?}, relay_server: {}",
                             start.elapsed(),
-                            rr.relay_server
+                            crate::common::hide_builtin_server(&rr.relay_server)
                         );
                         start = Instant::now();
                         let mut connect_futures = Vec::new();
@@ -1397,7 +1422,7 @@ impl Client {
             "{} ms used to {} punch hole, relay_server: {}, {}",
             time_used,
             punch_type,
-            relay_server,
+            crate::common::hide_builtin_server(&relay_server),
             if is_local {
                 "is_local: true".to_owned()
             } else {
@@ -1857,7 +1882,7 @@ impl Client {
                 i,
                 peer,
                 uuid,
-                relay_server,
+                crate::common::hide_builtin_server(&relay_server),
                 secure,
             );
             msg_out.set_request_relay(RequestRelay {
@@ -3822,7 +3847,8 @@ impl LoginConfigHandler {
     ) -> Message {
         let my_id = Config::get_id();
         let (my_id, pure_id) = if let Some((id, _, _)) = self.other_server.as_ref() {
-            let server = Config::get_rendezvous_server();
+            // Shown on the other computer.
+            let server = crate::common::hide_builtin_server(Config::get_rendezvous_server());
             (format!("{my_id}@{server}"), id.clone())
         } else {
             (my_id, self.id.clone())
@@ -5306,11 +5332,31 @@ pub async fn hc_connection(
     rendezvous_server: String,
     token: &str,
 ) -> Option<tokio::sync::mpsc::UnboundedSender<()>> {
-    if feedback == 0 || rendezvous_server.is_empty() || token.is_empty() {
+    if feedback == 0
+        || rendezvous_server.is_empty()
+        || crate::common::is_builtin_host(&rendezvous_server)
+    {
+        return None;
+    }
+    // The connection may have gone through the public server while another one is configured.
+    let token = if crate::is_public(&rendezvous_server) {
+        crate::common::public_account_token()
+    } else if check_port(&rendezvous_server, RENDEZVOUS_PORT)
+        == check_port(
+            crate::ui_interface::get_option("custom-rendezvous-server"),
+            RENDEZVOUS_PORT,
+        )
+        && !token.is_empty()
+    {
+        crate::common::account_token()
+    } else {
+        // Someone else's server, from id@server: the login is not for it.
+        String::new()
+    };
+    if token.is_empty() {
         return None;
     }
     let (tx, rx) = unbounded_channel::<()>();
-    let token = token.to_owned();
     tokio::spawn(async move {
         allow_err!(hc_connection_(rendezvous_server, rx, token).await);
     });
@@ -5328,7 +5374,11 @@ async fn hc_connection_(
 
     let host = check_port(&rendezvous_server, RENDEZVOUS_PORT);
     let mut conn = connect_tcp(host.clone(), CONNECT_TIMEOUT).await?;
-    let key = crate::get_key(true).await;
+    let key = if crate::is_public(&rendezvous_server) {
+        config::RS_PUB_KEY.to_owned()
+    } else {
+        crate::get_key(true).await
+    };
     crate::secure_tcp(&mut conn, &key).await?;
     let mut msg_out = RendezvousMessage::new();
     msg_out.set_hc(HealthCheck {
@@ -5433,7 +5483,10 @@ pub mod peer_online {
         let mut socket = match create_online_stream().await {
             Ok(s) => s,
             Err(e) => {
-                log::debug!("Failed to create peers online stream, {e}");
+                log::debug!(
+                    "Failed to create peers online stream, {}",
+                    crate::common::hide_builtin_server(e.to_string())
+                );
                 return Ok((vec![], ids.clone()));
             }
         };

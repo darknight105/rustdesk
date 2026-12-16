@@ -716,7 +716,7 @@ pub fn test_nat_type() {
             match test_nat_type_() {
                 Ok(true) => break,
                 Err(err) => {
-                    log::error!("test nat: {}", err);
+                    log::error!("test nat: {}", hide_builtin_server(err.to_string()));
                 }
                 _ => {}
             }
@@ -764,7 +764,11 @@ async fn test_nat_type_() -> ResultType<bool> {
         socket.send(&msg_out).await?;
         if let Some(msg_in) = get_next_nonkeyexchange_msg(&mut socket, None).await {
             if let Some(rendezvous_message::Union::TestNatResponse(tnr)) = msg_in.union {
-                log::debug!("Got nat response from {}: port={}", server, tnr.port);
+                log::debug!(
+                    "Got nat response from {}: port={}",
+                    hide_builtin_server(&server),
+                    tnr.port
+                );
                 if i == 0 {
                     port1 = tnr.port;
                 } else {
@@ -1461,10 +1465,11 @@ fn should_throttle_log(url: &str) -> bool {
 
 macro_rules! api_log {
     ($level:ident, $url:expr, $interval:expr, $($arg:tt)+) => {{
+        let text = hide_builtin_server(format!($($arg)+));
         if should_throttle_log($url) {
-            hbb_common::throttled_log!($interval, $level, $($arg)+);
+            hbb_common::throttled_log!($interval, $level, "{}", text);
         } else {
-            log::$level!($($arg)+);
+            log::$level!("{}", text);
         }
     }};
 }
@@ -1954,8 +1959,8 @@ async fn get_http_response_async(
                 if (tls_type.is_none() || danger_accept_invalid_cert.is_none()) && e.is_request() {
                     if danger_accept_invalid_cert.is_none() {
                         log::warn!(
-                            "HTTP request failed: {:?}, try again, danger accept invalid cert",
-                            e
+                            "HTTP request failed: {}, try again, danger accept invalid cert",
+                            hide_builtin_server(format!("{:?}", e))
                         );
                         get_http_response_async(
                             url,
@@ -1969,7 +1974,10 @@ async fn get_http_response_async(
                         )
                         .await
                     } else {
-                        log::warn!("HTTP request failed: {:?}, try again with native-tls", e);
+                        log::warn!(
+                            "HTTP request failed: {}, try again with native-tls",
+                            hide_builtin_server(format!("{:?}", e))
+                        );
                         get_http_response_async(
                             url,
                             tls_url,
@@ -2593,17 +2601,100 @@ pub fn rustdesk_interval(i: Interval) -> ThrottledInterval {
 }
 
 const BUILTIN_SERVER_KEY: &str = "custom-rendezvous-server";
-const BUILTIN_SERVER: [(&str, &str); 4] = [
-    (BUILTIN_SERVER_KEY, "rd.ufc-dsr.uk"),
-    ("relay-server", "rd.ufc-dsr.uk"),
-    ("api-server", "https://desk.ufc-dsr.uk"),
-    ("key", "Wznh1kgg6pOpHCNaqtsCrPD+EZVRlkhy06hpWEZfne8="),
-];
+const BUILTIN_SERVER_OPTIONS: [&str; 4] =
+    [BUILTIN_SERVER_KEY, "relay-server", "api-server", "key"];
+include!(concat!(env!("OUT_DIR"), "/builtin_server.rs"));
+
+// The built-in server, from the build environment (see build.rs).
+fn builtin_server() -> &'static [(&'static str, String)] {
+    static SERVER: std::sync::OnceLock<Vec<(&'static str, String)>> = std::sync::OnceLock::new();
+    SERVER.get_or_init(|| {
+        let bytes: Vec<u8> = BUILTIN_SERVER_MASKED
+            .iter()
+            .enumerate()
+            .map(|(i, b)| b ^ (i as u8).wrapping_mul(73).wrapping_add(0x5a))
+            .collect();
+        let value = String::from_utf8_lossy(&bytes).into_owned();
+        BUILTIN_SERVER_OPTIONS
+            .iter()
+            .copied()
+            .zip(value.split('|').map(str::to_owned))
+            .collect()
+    })
+}
+
+fn builtin_id_server() -> &'static str {
+    builtin_server().first().map_or("", |(_, v)| v.as_str())
+}
+
+/// An option as the user may see it: empty where it is the built-in server's, or what the public
+/// mode filled in. Both belong to a mode and not to the user's own server settings.
+pub fn hide_builtin_option(key: &str, value: String) -> String {
+    let public = match key {
+        BUILTIN_SERVER_KEY => config::RENDEZVOUS_SERVERS[0],
+        "api-server" => PUBLIC_API_SERVER,
+        _ => "",
+    };
+    if builtin_server().iter().any(|(k, v)| *k == key && *v == value)
+        || (!public.is_empty() && value == public && server_mode() == SERVER_MODE_PUBLIC)
+    {
+        String::new()
+    } else {
+        value
+    }
+}
+
+/// The options as the user may see them, without the built-in server's.
+pub fn hide_builtin_options(options: &str) -> String {
+    match serde_json::from_str::<HashMap<String, String>>(options) {
+        Ok(mut options) => {
+            options.retain(|k, v| v.is_empty() || !hide_builtin_option(k, v.clone()).is_empty());
+            serde_json::to_string(&options).unwrap_or_default()
+        }
+        Err(_) => String::new(),
+    }
+}
+
+/// `text`, for a log or a message, with the built-in server's addresses and key taken out.
+pub fn hide_builtin_server<T: AsRef<str>>(text: T) -> String {
+    let mut text = text.as_ref().to_owned();
+    for (_, v) in builtin_server() {
+        let v = v.trim_start_matches("https://").trim_start_matches("http://");
+        if !v.is_empty() {
+            text = text.replace(v, "self-hosted-server");
+        }
+    }
+    text
+}
+
+/// Options to be written to the config file by a process whose defaults may not be loaded: the
+/// built-in server's are defaults, and stay out of the file.
+pub fn without_builtin_server(mut options: HashMap<String, String>) -> HashMap<String, String> {
+    options.retain(|k, v| !builtin_server().iter().any(|(bk, bv)| bk == k && bv == v));
+    options
+}
+
+/// Whether `host`, with or without a port, is the built-in ID server.
+pub fn is_builtin_host(host: &str) -> bool {
+    let id_server = builtin_id_server();
+    host == id_server || host == check_port(id_server, config::RENDEZVOUS_PORT)
+}
+
+/// The name a server's latency is recorded under. The table's best entry is written to the
+/// config file, where the built-in server must not appear; nothing reads that entry while an ID
+/// server is configured, and the public server is a valid value for an official client.
+pub fn latency_host(host: &str) -> String {
+    if is_builtin_host(host) {
+        check_port(config::RENDEZVOUS_SERVERS[0], config::RENDEZVOUS_PORT)
+    } else {
+        host.to_owned()
+    }
+}
 
 // The key, relay and API server belong to the built-in ID server: with another ID server
 // configured none of them may apply.
 fn builtin_server_applies(configured_server: &str) -> bool {
-    configured_server.is_empty() || configured_server == BUILTIN_SERVER[0].1
+    configured_server.is_empty() || is_builtin_host(configured_server)
 }
 
 /// Makes the built-in self-hosted server the default of an unconfigured client. These are
@@ -2616,11 +2707,13 @@ pub fn load_builtin_server_defaults() {
 
 fn apply_builtin_server_defaults(defaults: &mut HashMap<String, String>, configured_server: &str) {
     let applies = builtin_server_applies(configured_server);
-    for (k, v) in BUILTIN_SERVER {
+    for (k, v) in builtin_server() {
         if applies {
-            defaults.entry(k.to_owned()).or_insert_with(|| v.to_owned());
-        } else if defaults.get(k).map_or(false, |x| x == v) {
-            defaults.remove(k);
+            defaults
+                .entry((*k).to_owned())
+                .or_insert_with(|| v.to_owned());
+        } else if defaults.get(*k).map_or(false, |x| x == v) {
+            defaults.remove(*k);
         }
     }
 }
@@ -2664,32 +2757,188 @@ fn server_mode_options(mode: &str) -> Option<[(&'static str, &'static str); 4]> 
     ])
 }
 
+// Where the login of a server is kept while the other server is in use.
+fn saved_account_option(mode: &str) -> Option<&'static str> {
+    match mode {
+        SERVER_MODE_BUILTIN => Some("account-builtin"),
+        SERVER_MODE_PUBLIC => Some("account-public"),
+        SERVER_MODE_CUSTOM => Some("account-custom"),
+        _ => None,
+    }
+}
+
+// Each server has its own accounts. The login in use is marked with the server it belongs to, so
+// that it follows every change of server, also one from the command line or one that failed half
+// way, and never pairs with another server. The others are kept for switching back.
+const ACCOUNT_OWNER: &str = "account-owner";
+const NO_ACCOUNT: &str = "none";
+lazy_static::lazy_static! {
+    static ref ACCOUNT_LOCK: Mutex<()> = Default::default();
+}
+
+// The server in use, as the owner of a login: its mode, and which one for the user's own.
+fn account_owner() -> String {
+    match server_mode() {
+        SERVER_MODE_CUSTOM => {
+            let server = configured_server();
+            format!("{SERVER_MODE_CUSTOM} {} {}", server[0], server[2])
+        }
+        mode => mode.to_owned(),
+    }
+}
+
+fn put_account_away() {
+    let owner = match LocalConfig::get_option(ACCOUNT_OWNER) {
+        owner if owner == NO_ACCOUNT => return,
+        // From a version without the mark.
+        owner if owner.is_empty() => account_owner(),
+        owner => owner,
+    };
+    let token = LocalConfig::get_option("access_token");
+    let mode = owner.split(' ').next().unwrap_or_default();
+    if let Some(option) = saved_account_option(mode) {
+        let saved = if token.is_empty() {
+            String::new()
+        } else {
+            serde_json::json!([owner, token, LocalConfig::get_option("user_info")]).to_string()
+        };
+        LocalConfig::set_option(option.to_owned(), saved);
+    }
+    LocalConfig::set_option("access_token".to_owned(), String::new());
+    LocalConfig::set_option("user_info".to_owned(), String::new());
+    LocalConfig::set_option(ACCOUNT_OWNER.to_owned(), NO_ACCOUNT.to_owned());
+}
+
+/// Puts the login of the server in use in place, if another one is there.
+pub fn reconcile_account() {
+    let _lock = ACCOUNT_LOCK.lock().unwrap();
+    let owner = account_owner();
+    let current = LocalConfig::get_option(ACCOUNT_OWNER);
+    if current == owner {
+        return;
+    }
+    if !current.is_empty() {
+        put_account_away();
+        let (token, user_info) = saved_account(&owner);
+        LocalConfig::set_option("access_token".to_owned(), token);
+        LocalConfig::set_option("user_info".to_owned(), user_info);
+    }
+    LocalConfig::set_option(ACCOUNT_OWNER.to_owned(), owner);
+}
+
+// The kept token and user info of `owner`.
+fn saved_account(owner: &str) -> (String, String) {
+    let mode = owner.split(' ').next().unwrap_or_default();
+    saved_account_option(mode)
+        .and_then(|option| {
+            serde_json::from_str::<(String, String, String)>(&LocalConfig::get_option(option)).ok()
+        })
+        .filter(|(saved_owner, _, _)| saved_owner == owner)
+        .map(|(_, token, user_info)| (token, user_info))
+        .unwrap_or_default()
+}
+
+/// The login for the server in use.
+pub fn account_token() -> String {
+    let current = LocalConfig::get_option(ACCOUNT_OWNER);
+    if current.is_empty() || current == account_owner() {
+        LocalConfig::get_option("access_token")
+    } else {
+        String::new()
+    }
+}
+
+/// The login to present to the public server, which refuses many connections without one.
+pub fn public_account_token() -> String {
+    if server_mode() == SERVER_MODE_PUBLIC {
+        account_token()
+    } else {
+        saved_account(SERVER_MODE_PUBLIC).0
+    }
+}
+
+// The user's own server, kept while another one is in use: [id, relay, api, key].
+const SAVED_CUSTOM_SERVER: &str = "custom-server";
+
+fn saved_custom_server() -> Option<[String; 4]> {
+    serde_json::from_str(&LocalConfig::get_option(SAVED_CUSTOM_SERVER)).ok()
+}
+
+/// Whether the user has a server of their own to switch to.
+pub fn has_custom_server() -> bool {
+    server_mode() == SERVER_MODE_CUSTOM || saved_custom_server().is_some()
+}
+
+fn configured_server() -> [String; 4] {
+    BUILTIN_SERVER_OPTIONS.map(|k| get_option(k))
+}
+
+/// Switches to the built-in or the public server, or back to the user's own one.
 pub fn set_server_mode(mode: &str) {
-    let Some(changes) = server_mode_options(mode) else {
+    let values = match server_mode_options(mode) {
+        Some(options) => options.map(|(_, v)| v.to_owned()),
+        None if mode == SERVER_MODE_CUSTOM => match saved_custom_server() {
+            Some(server) => server,
+            None => return,
+        },
+        None => return,
+    };
+    apply_server(mode, values);
+}
+
+/// Applies a server the user typed in or imported, as a JSON array [id, relay, api, key]. Without
+/// an ID server nothing changes: the fields are empty for the other modes, so accepting them
+/// untouched must not switch servers.
+pub fn set_custom_server(server: &str) {
+    let Ok(server) = serde_json::from_str::<[String; 4]>(server) else {
         return;
     };
+    if server[0].is_empty() {
+        return;
+    }
+    let mode = server_mode_of(&server[0]);
+    if mode != SERVER_MODE_CUSTOM {
+        set_server_mode(mode);
+        return;
+    }
+    apply_server(SERVER_MODE_CUSTOM, server);
+}
+
+fn apply_server(mode: &str, values: [String; 4]) {
     let Ok(mut options) =
         serde_json::from_str::<HashMap<String, String>>(&crate::ui_interface::get_options())
     else {
         return;
     };
-    for (k, v) in changes {
+    let from = server_mode();
+    let custom = match (from, mode) {
+        (_, SERVER_MODE_CUSTOM) => Some(values.clone()),
+        (SERVER_MODE_CUSTOM, _) => Some(configured_server()),
+        _ => None,
+    };
+    if let Some(custom) = custom {
+        LocalConfig::set_option(
+            SAVED_CUSTOM_SERVER.to_owned(),
+            serde_json::json!(custom).to_string(),
+        );
+    }
+    for (k, v) in BUILTIN_SERVER_OPTIONS.into_iter().zip(values) {
         if v.is_empty() {
             options.remove(k);
         } else {
-            options.insert(k.to_owned(), v.to_owned());
+            options.insert(k.to_owned(), v);
         }
     }
-    if mode == SERVER_MODE_BUILTIN {
-        // A login left from the public server stalls every connection to the self-hosted one.
-        LocalConfig::set_option("access_token".to_owned(), "".to_owned());
-        LocalConfig::set_option("user_info".to_owned(), "".to_owned());
+    {
+        let _lock = ACCOUNT_LOCK.lock().unwrap();
+        put_account_away();
     }
     crate::ui_interface::set_options(options);
     if mode == SERVER_MODE_BUILTIN {
         // The IPC setter reloads the defaults after the UI caches the submitted options.
         crate::ui_interface::refresh_options();
     }
+    reconcile_account();
 }
 
 pub fn load_custom_client() {
@@ -3357,7 +3606,7 @@ mod tests {
     #[test]
     fn server_mode_follows_the_configured_id_server() {
         assert_eq!(server_mode_of(""), SERVER_MODE_BUILTIN);
-        assert_eq!(server_mode_of("rd.ufc-dsr.uk"), SERVER_MODE_BUILTIN);
+        assert_eq!(server_mode_of(builtin_id_server()), SERVER_MODE_BUILTIN);
         assert_eq!(server_mode_of("rs-ny.rustdesk.com"), SERVER_MODE_PUBLIC);
         assert_eq!(server_mode_of("hbbs.example.com"), SERVER_MODE_CUSTOM);
 
@@ -3404,15 +3653,41 @@ mod tests {
         assert_eq!(read(&user, &defaults, "relay-server"), "");
 
         switch(&mut user, &mut defaults, SERVER_MODE_BUILTIN);
-        for (k, v) in BUILTIN_SERVER {
-            assert_eq!(read(&user, &defaults, k), v, "{k}");
+        for (k, v) in builtin_server() {
+            assert_eq!(&read(&user, &defaults, k), v, "{k}");
         }
+    }
+
+    #[test]
+    fn the_builtin_server_is_complete_and_hidden() {
+        let server = builtin_server();
+        assert_eq!(server.len(), 4);
+        assert!(server.iter().all(|(_, v)| !v.is_empty()));
+        assert!(get_rs_pk(&server[3].1).is_some(), "a usable key");
+
+        let mut options: HashMap<String, String> =
+            server.iter().map(|(k, v)| ((*k).to_owned(), v.clone())).collect();
+        options.insert("direct-server".to_owned(), "Y".to_owned());
+        let shown = hide_builtin_options(&serde_json::to_string(&options).unwrap());
+        assert_eq!(shown, r#"{"direct-server":"Y"}"#);
+        assert_eq!(hide_builtin_option("key", server[3].1.clone()), "");
+        assert_eq!(hide_builtin_option("key", "other".to_owned()), "other");
+
+        let (id, api) = (&server[0].1, &server[2].1);
+        let text = hide_builtin_server(format!("Failed to connect to {id}:21116, {api}/api/ab"));
+        assert!(!text.contains(id.as_str()), "{text}");
+        assert!(!text.contains(api.trim_start_matches("https://")), "{text}");
+        assert_eq!(hide_builtin_server("rs-ny.rustdesk.com"), "rs-ny.rustdesk.com");
+
+        assert!(!latency_host(id).contains(id.as_str()));
+        assert!(!latency_host(&check_port(id, 21116)).contains(id.as_str()));
+        assert_eq!(latency_host("hbbs.example.com:21116"), "hbbs.example.com:21116");
     }
 
     #[test]
     fn builtin_server_settings_follow_the_builtin_id_server_only() {
         assert!(builtin_server_applies(""));
-        assert!(builtin_server_applies("rd.ufc-dsr.uk"));
+        assert!(builtin_server_applies(builtin_id_server()));
         assert!(!builtin_server_applies("hbbs.example.com"));
         assert!(!builtin_server_applies("rs-ny.rustdesk.com"));
     }

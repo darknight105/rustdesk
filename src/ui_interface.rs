@@ -916,8 +916,9 @@ pub fn http_request(url: String, method: String, body: Option<String>, header: S
     std::thread::spawn(move || {
         let res = match crate::http_request_sync(url.clone(), method, body, header) {
             Err(err) => {
+                let err = crate::common::hide_builtin_server(err.to_string());
                 log::error!("{}", err);
-                err.to_string()
+                err
             }
             Ok(text) => text,
         };
@@ -1427,6 +1428,9 @@ async fn check_connect_status_(reconnect: bool, rx: mpsc::UnboundedReceiver<ipc:
                             Ok(Some(ipc::Data::Options(Some(v)))) => {
                                 *OPTIONS.lock().unwrap() = v;
                                 *OPTION_SYNCED.lock().unwrap() = true;
+                                if !is_cm {
+                                    crate::common::reconcile_account();
+                                }
                             }
                             Ok(Some(ipc::Data::Config((name, Some(value))))) => {
                                 if name == "id" {

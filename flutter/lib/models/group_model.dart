@@ -343,6 +343,7 @@ class GroupModel {
   }
 
   reset() async {
+    _statusCode = 200;
     initialized = false;
     groupLoadError.value = '';
     deviceGroups.clear();
@@ -350,6 +351,7 @@ class GroupModel {
     peers.clear();
     selectedAccessibleItemName.value = '';
     await bind.mainClearGroup();
+    _callbackPeerUpdate();
   }
 
   void _callbackPeerUpdate() {

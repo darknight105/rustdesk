@@ -23,6 +23,7 @@ class UserModel {
   // True when networkError carries a server-reported error rather than a
   // connectivity failure; netWorkErrorWidget hides the network tip then.
   final RxBool networkErrorFromServer = false.obs;
+  int _serverChanges = 0;
   bool get isLogin => userName.isNotEmpty;
   String get displayNameOrUserName =>
       displayName.value.trim().isEmpty ? userName.value : displayName.value;
@@ -77,10 +78,12 @@ class UserModel {
             },
             body: json.encode(body));
       } catch (e) {
-        networkError.value = e.toString();
+        if (_serverChangedSince(token)) return;
+        networkError.value = hideBuiltinServer(e.toString());
         rethrow;
       }
       refreshingUser = false;
+      if (_serverChangedSince(token)) return;
       final status = response.statusCode;
       if (status == 401 || status == 400) {
         reset(resetOther: status == 401);
@@ -105,7 +108,7 @@ class UserModel {
       // unexpected-schema bodies (e.g. a filter's block page) -- keeps the
       // check-your-network tip.
       if (networkError.value.isEmpty) {
-        networkError.value = e.toString();
+        networkError.value = hideBuiltinServer(e.toString());
       }
     } finally {
       refreshingUser = false;
@@ -133,6 +136,34 @@ class UserModel {
       displayName.value = (userInfo['display_name'] ?? '').toString();
       avatar.value = (userInfo['avatar'] ?? '').toString();
     }
+  }
+
+  // An answer from the server in use before a switch says nothing about the current login.
+  bool _serverChangedSince(String token) =>
+      bind.mainGetLocalOption(key: 'access_token') != token;
+
+  /// Shows the login kept for the server just switched to, or none.
+  Future<void> onServerChanged() async {
+    final change = ++_serverChanges;
+    userName.value = '';
+    displayName.value = '';
+    avatar.value = '';
+    isAdmin.value = false;
+    await gFFI.abModel.reset();
+    await gFFI.groupModel.reset();
+    _updateLocalUserInfo();
+    // Requests to the previous server fail when they return, but hold back new ones until then.
+    final waited = Stopwatch()..start();
+    while ((refreshingUser ||
+            gFFI.abModel.pulling ||
+            gFFI.groupModel.groupLoading.value) &&
+        waited.elapsed < const Duration(seconds: 40)) {
+      await Future.delayed(const Duration(milliseconds: 200));
+    }
+    if (change != _serverChanges) return;
+    await gFFI.abModel.reset();
+    await gFFI.groupModel.reset();
+    refreshCurrentUser();
   }
 
   Future<void> reset({bool resetOther = false}) async {

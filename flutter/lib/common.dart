@@ -2958,6 +2958,14 @@ bool get kUseCompatibleUiMode =>
 
 bool get isWin10 => windowsBuildNumber.windowsVersion == WindowsTarget.w10;
 
+/// Whether this client uses the built-in self-hosted server, whose address is not shown.
+bool usingBuiltinServer() =>
+    !isWeb && bind.mainGetCommonSync(key: 'server-mode') == 'builtin';
+
+/// [text], for display, without the built-in server's address.
+String hideBuiltinServer(String text) =>
+    isWeb ? text : bind.mainGetCommonSync(key: 'hide-server:$text');
+
 class ServerConfig {
   late String idServer;
   late String relayServer;
@@ -3664,6 +3672,19 @@ Future<bool> setServerConfig(
           '${translate("API Server")}: ${translate("invalid_http")}';
       return false;
     }
+  }
+  if (isDesktop) {
+    // Keeps the login of the server being left, for switching back to it.
+    await bind.mainSetCommon(
+        key: 'custom-server',
+        value: jsonEncode([
+          config.idServer,
+          config.relayServer,
+          config.apiServer,
+          config.key
+        ]));
+    unawaited(gFFI.userModel.onServerChanged());
+    return true;
   }
   final oldApiServer = await bind.mainGetApiServer();
 
