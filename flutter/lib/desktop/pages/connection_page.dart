@@ -160,7 +160,11 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
 
   Widget _buildServerModeLabel() {
     final mode = _svcServerMode.value;
-    if (mode.isEmpty) return Offstage();
+    // In a narrow window the badge would be squeezed to an empty box; the server card
+    // above shows the mode anyway.
+    if (mode.isEmpty || MediaQuery.of(context).size.width < 640) {
+      return Offstage();
+    }
     final emergency = mode == 'public';
     final name = emergency
         ? 'Official server (emergency)'

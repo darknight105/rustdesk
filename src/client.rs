@@ -448,7 +448,8 @@ impl Client {
                 let original = err.to_string();
                 let err_str = crate::common::hide_builtin_server(&original);
                 if err_str.starts_with("Failed") {
-                    bail!(err_str + ": Please try later");
+                    // Some messages end in a full stop already.
+                    bail!(err_str.trim_end_matches('.').to_owned() + ": Please try later");
                 } else if err_str != original {
                     bail!(err_str);
                 } else {
