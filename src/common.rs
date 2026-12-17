@@ -2558,6 +2558,19 @@ pub fn public_fallback_enabled() -> bool {
 
 /// Whether an error from the self-hosted route is worth a retry through the public server.
 /// Anything about reachability is; a refusal that the public server cannot change is not.
+/// Whether an error says the server could not be reached, rather than giving its answer.
+pub fn is_network_failure(err: &str) -> bool {
+    const NETWORK: [&str; 6] = [
+        "os error",
+        "Failed to connect",
+        "deadline has elapsed",
+        "timed out",
+        "Failed to secure",
+        "Connection reset",
+    ];
+    NETWORK.iter().any(|x| err.contains(x))
+}
+
 pub fn is_public_fallback_error(err: &str) -> bool {
     const FINAL: [&str; 4] = ["Key mismatch", "Key overuse", "Incoming only mode", "MITM"];
     !FINAL.iter().any(|x| err.contains(x))
@@ -3688,6 +3701,15 @@ mod tests {
         for (k, v) in builtin_server() {
             assert_eq!(&read(&user, &defaults, k), v, "{k}");
         }
+    }
+
+    #[test]
+    fn network_failures_are_told_from_server_answers() {
+        assert!(is_network_failure("Failed to connect to x:21116: An attempt was made to access a socket in a way forbidden by its access permissions. (os error 10013)"));
+        assert!(is_network_failure("Failed to secure tcp: deadline has elapsed"));
+        assert!(!is_network_failure("ID does not exist"));
+        assert!(!is_network_failure("Remote desktop is offline"));
+        assert!(!is_network_failure("The connection is not allowed."));
     }
 
     #[test]

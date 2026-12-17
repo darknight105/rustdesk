@@ -413,9 +413,16 @@ impl Client {
                     Err(public_err) => {
                         interface.route_status(ROUTE_PUBLIC, ROUTE_FAILED);
                         log::info!("the public server did not reach {peer} either: {public_err}");
-                        if public_err.to_string().to_lowercase().contains("not allowed") {
+                        let public_text = public_err.to_string();
+                        if public_text.to_lowercase().contains("not allowed") {
                             // The public server knows the peer and wants a login. "ID does not
                             // exist" from the self-hosted one would send the user the wrong way.
+                            Err(public_err)
+                        } else if crate::common::is_network_failure(&err.to_string())
+                            && !crate::common::is_network_failure(&public_text)
+                        {
+                            // The self-hosted server could not be reached at all, the public one
+                            // answered about the peer: that answer is what the user can act on.
                             Err(public_err)
                         } else {
                             // Both routes failed: the self-hosted one is the error the user knows.

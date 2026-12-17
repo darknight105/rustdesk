@@ -1307,7 +1307,14 @@ void msgBox(SessionID sessionId, String type, String title, String text,
   dialogManager.show(
     (setState, close, context) => CustomAlertDialog(
       title: null,
-      content: SelectionArea(child: msgboxContent(type, title, text)),
+      content: SelectionArea(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+        msgboxContent(type, title, text),
+        // Which routes were tried, when a connection failed after trying both.
+        if (type.contains('error') && dialogManager.connectRoutes.isNotEmpty)
+          _connectRoutesWidget(Map.of(dialogManager.connectRoutes))
+              .marginOnly(left: 4),
+      ])),
       actions: buttons,
       onSubmit: hasOk ? submit : null,
       onCancel: hasCancel == true ? cancel : null,

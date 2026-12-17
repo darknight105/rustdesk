@@ -305,7 +305,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("route_failed", "not reached"),
         ("route_connected", "connected"),
         ("route_waiting", "waiting"),
-        ("builtin_down_public_ok_tip", "Self-hosted server unreachable, official route ready"),
+        ("builtin_down_public_ok_tip", "Self-hosted down, official ready"),
         ("install_msi_instead_tip", "This PC already uses the MSI installation. Run the .msi file to upgrade RustDesk"),
         ("username-login-disabled-oidc-unavailable", "Username and password login is disabled, and no OIDC login methods are available."),
         ("drm-capture-tip", "Captures the screen directly from the graphics card through the RustDesk service, without the Wayland screen sharing prompt, including at the login screen. It may not work on every device; if connections still ask to share the screen, turn this off or use X11. Changing this disconnects current sessions."),

@@ -353,6 +353,10 @@ class FfiModel with ChangeNotifier {
           try {
             ConnectionTypeState.find(peerId).setRoute(route);
           } catch (_) {}
+          // Later errors in this session are not about how it connected.
+          final dialogManager = parent.target?.dialogManager;
+          Future.delayed(const Duration(seconds: 2),
+              () => dialogManager?.connectRoutes.clear());
         }
       } else if (name == 'connection_ready') {
         setConnectionType(peerId, evt['secure'] == 'true',

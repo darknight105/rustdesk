@@ -842,7 +842,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("route_failed", "未接通"),
         ("route_connected", "已接通"),
         ("route_waiting", "等待"),
-        ("builtin_down_public_ok_tip", "自建服务器不通，官方线路可用"),
+        ("builtin_down_public_ok_tip", "自建不通，官方可用"),
         ("install_msi_instead_tip", "这台电脑已通过 MSI 安装 RustDesk。请运行 .msi 文件升级"),
         ("username-login-disabled-oidc-unavailable", "用户名和密码登录已禁用，且没有可用的 OIDC 登录方式。"),
         ("Use DRM screen capture", "使用 DRM 捕获屏幕"),
