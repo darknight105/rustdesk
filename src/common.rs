@@ -2560,6 +2560,12 @@ pub fn public_fallback_enabled() -> bool {
 /// Anything about reachability is; a refusal that the public server cannot change is not.
 /// Whether an error says the server could not be reached, rather than giving its answer.
 pub fn is_network_failure(err: &str) -> bool {
+    // A server's answer about the peer, worded "Failed to connect: ..." too.
+    const ANSWER: [&str; 4] = ["offline", "does not exist", "not allowed", "mismatch"];
+    let lower = err.to_lowercase();
+    if ANSWER.iter().any(|x| lower.contains(x)) {
+        return false;
+    }
     const NETWORK: [&str; 6] = [
         "os error",
         "Failed to connect",
@@ -3710,6 +3716,10 @@ mod tests {
         assert!(!is_network_failure("ID does not exist"));
         assert!(!is_network_failure("Remote desktop is offline"));
         assert!(!is_network_failure("The connection is not allowed."));
+        assert!(!is_network_failure(
+            "Failed to connect: the target device is offline or does not exist."
+        ));
+        assert!(is_network_failure("Failed to connect to x:21116"));
     }
 
     #[test]
