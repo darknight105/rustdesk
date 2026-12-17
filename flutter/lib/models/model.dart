@@ -345,6 +345,15 @@ class FfiModel with ChangeNotifier {
         handleSyncPeerInfo(evt, sessionId, peerId);
       } else if (name == 'sync_platform_additions') {
         handlePlatformAdditions(evt, sessionId, peerId);
+      } else if (name == 'route_status') {
+        final route = evt['route'] as String? ?? '';
+        final state = evt['state'] as String? ?? '';
+        parent.target?.dialogManager.connectRoutes[route] = state;
+        if (state == 'connected') {
+          try {
+            ConnectionTypeState.find(peerId).setRoute(route);
+          } catch (_) {}
+        }
       } else if (name == 'connection_ready') {
         setConnectionType(peerId, evt['secure'] == 'true',
             evt['direct'] == 'true', evt['stream_type'] ?? '');
@@ -1121,6 +1130,7 @@ class FfiModel with ChangeNotifier {
     // Disable relative mouse mode before reconnecting to ensure cursor is released.
     parent.target?.inputModel.setRelativeMouseMode(false);
     _cancelPendingMonitorRestore();
+    dialogManager.connectRoutes.clear();
     bind.sessionReconnect(sessionId: sessionId, forceRelay: forceRelay);
     clearPermissions();
     dialogManager.dismissAll();

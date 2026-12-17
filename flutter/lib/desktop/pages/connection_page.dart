@@ -121,7 +121,8 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(4),
                 color: _svcStopped.value ||
-                        stateGlobal.svcStatus.value == SvcStatus.connecting
+                        stateGlobal.svcStatus.value == SvcStatus.connecting ||
+                        stateGlobal.svcPublicOnly.value
                     ? kColorWarn
                     : (stateGlobal.svcStatus.value == SvcStatus.ready
                         ? Color.fromARGB(255, 50, 190, 166)
@@ -192,11 +193,13 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
     return Text(
       _svcStopped.value
           ? translate("Service is not running")
-          : stateGlobal.svcStatus.value == SvcStatus.connecting
-              ? translate("connecting_status")
-              : stateGlobal.svcStatus.value == SvcStatus.notReady
-                  ? translate("not_ready_status")
-                  : translate('Ready'),
+          : stateGlobal.svcPublicOnly.value
+              ? translate('builtin_down_public_ok_tip')
+              : stateGlobal.svcStatus.value == SvcStatus.connecting
+                  ? translate("connecting_status")
+                  : stateGlobal.svcStatus.value == SvcStatus.notReady
+                      ? translate("not_ready_status")
+                      : translate('Ready'),
       style: TextStyle(fontSize: em),
     );
   }
@@ -205,6 +208,8 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
     final status =
         jsonDecode(await bind.mainGetConnectStatus()) as Map<String, dynamic>;
     final statusNum = status['status_num'] as int;
+    // The self-hosted server is down, the public fallback is up.
+    stateGlobal.svcPublicOnly.value = statusNum == -2;
     if (statusNum == 0) {
       stateGlobal.svcStatus.value = SvcStatus.connecting;
     } else if (statusNum == -1) {
@@ -425,7 +430,8 @@ class _ConnectionPageState extends State<ConnectionPage>
       entries: [
         action('Connect'),
         action('Transfer file', isFileTransfer: true),
-        if (!isViewCameraMenuHidden()) action('View camera', isViewCamera: true),
+        if (!isViewCameraMenuHidden())
+          action('View camera', isViewCamera: true),
         if (!isTerminalMenuHidden())
           action('${translate('Terminal')} (beta)', isTerminal: true),
         if (isDesktop && !isTcpTunnelingMenuHidden())
@@ -669,14 +675,15 @@ class _ConnectionPageState extends State<ConnectionPage>
                                     // `connect` routes this through the
                                     // desktop path only; the peer card gates
                                     // it the same way.
-                                    if (isDesktop && !isTcpTunnelingMenuHidden())
+                                    if (isDesktop &&
+                                        !isTcpTunnelingMenuHidden())
                                       (
                                         'TCP tunneling',
                                         () => onConnect(isTcpTunneling: true)
                                       ),
                                   ]
-                                      .map<MenuEntryBase<String>>(
-                                          (e) => MenuEntryButton<String>(
+                                      .map<MenuEntryBase<String>>((e) =>
+                                          MenuEntryButton<String>(
                                             childBuilder: (TextStyle? style) =>
                                                 Text(
                                               translate(e.$1),

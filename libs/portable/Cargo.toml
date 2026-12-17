@@ -1,6 +1,6 @@
 [package]
 name = "rustdesk-portable-packer"
-version = "1.5.501"
+version = "1.5.502"
 edition = "2021"
 description = "RustDesk Remote Desktop"
 

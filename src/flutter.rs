@@ -756,6 +756,10 @@ impl InvokeUiSession for FlutterHandler {
         self.push_event("fingerprint", &[("fingerprint", &fingerprint)], &[]);
     }
 
+    fn route_status(&self, route: &str, state: &str) {
+        self.push_event("route_status", &[("route", route), ("state", state)], &[]);
+    }
+
     fn job_error(&self, id: i32, err: String, file_num: i32) {
         self.push_event(
             "job_error",

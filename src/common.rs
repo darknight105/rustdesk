@@ -2685,6 +2685,27 @@ pub fn without_builtin_server(mut options: HashMap<String, String>) -> HashMap<S
     options
 }
 
+static FALLBACK_ONLINE: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+/// The public fallback's registration state, as `Config::update_latency` keeps the others':
+/// above zero registered, zero connecting, below zero down.
+pub fn set_fallback_online(state: i64) {
+    FALLBACK_ONLINE.store(state, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The registration state for the UI: `ONLINE_PUBLIC_ONLY` when the self-hosted server is not
+/// reachable but the public fallback is, which an older UI reads as not ready.
+pub fn online_state() -> i64 {
+    let state = config::get_online_state();
+    if state <= 0 && FALLBACK_ONLINE.load(std::sync::atomic::Ordering::Relaxed) > 0 {
+        ONLINE_PUBLIC_ONLY
+    } else {
+        state
+    }
+}
+
+pub const ONLINE_PUBLIC_ONLY: i64 = -2;
+
 /// Whether `host`, with or without a port, is the built-in ID server.
 pub fn is_builtin_host(host: &str) -> bool {
     let id_server = builtin_id_server();

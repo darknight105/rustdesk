@@ -390,8 +390,15 @@ impl Client {
         debug_assert!(peer == interface.get_id());
         interface.update_direct(None);
         interface.update_received(false);
+        // With a public route to fall back to, the UI shows which route is being tried.
+        let two_routes = Self::has_public_route(peer, &interface);
+        if two_routes {
+            interface.route_status(ROUTE_BUILTIN, ROUTE_TRYING);
+        }
         let res = match Self::_start(peer, key, token, conn_type, interface.clone(), false).await {
             Err(err) if Self::may_fall_back_to_public(peer, &err.to_string(), &interface) => {
+                interface.route_status(ROUTE_BUILTIN, ROUTE_FAILED);
+                interface.route_status(ROUTE_PUBLIC, ROUTE_TRYING);
                 log::info!(
                     "connecting to {peer} via the self-hosted server failed ({}), trying the public server",
                     crate::common::hide_builtin_server(err.to_string())
@@ -399,8 +406,12 @@ impl Client {
                 interface.update_direct(None);
                 interface.update_received(false);
                 match Self::_start(peer, key, token, conn_type, interface.clone(), true).await {
-                    Ok(x) => Ok(x),
+                    Ok(x) => {
+                        interface.route_status(ROUTE_PUBLIC, ROUTE_CONNECTED);
+                        Ok(x)
+                    }
                     Err(public_err) => {
+                        interface.route_status(ROUTE_PUBLIC, ROUTE_FAILED);
                         log::info!("the public server did not reach {peer} either: {public_err}");
                         if public_err.to_string().to_lowercase().contains("not allowed") {
                             // The public server knows the peer and wants a login. "ID does not
@@ -413,7 +424,17 @@ impl Client {
                     }
                 }
             }
-            res => res,
+            res => {
+                if two_routes {
+                    let state = if res.is_ok() {
+                        ROUTE_CONNECTED
+                    } else {
+                        ROUTE_FAILED
+                    };
+                    interface.route_status(ROUTE_BUILTIN, state);
+                }
+                res
+            }
         };
         match res {
             Err(err) => {
@@ -446,8 +467,13 @@ impl Client {
     // A peer named by address, or one the user already pinned to a server with `id@server`, has
     // no public route to fall back to.
     fn may_fall_back_to_public(peer: &str, err: &str, interface: &impl Interface) -> bool {
-        crate::is_public_fallback_error(err)
-            && !hbb_common::is_ip_str(peer)
+        crate::is_public_fallback_error(err) && Self::has_public_route(peer, interface)
+    }
+
+    // Whether a connection to `peer` can go through the public server when the self-hosted one
+    // fails.
+    fn has_public_route(peer: &str, interface: &impl Interface) -> bool {
+        !hbb_common::is_ip_str(peer)
             && !hbb_common::is_domain_port_str(peer)
             && interface.get_lch().read().unwrap().other_server.is_none()
             && crate::public_fallback_enabled()
@@ -4992,9 +5018,18 @@ async fn send_switch_login_request(
     allow_err!(peer.send(&msg_out).await);
 }
 
+/// The routes a connection tries, for `Interface::route_status`.
+pub const ROUTE_BUILTIN: &str = "builtin";
+pub const ROUTE_PUBLIC: &str = "public";
+pub const ROUTE_TRYING: &str = "trying";
+pub const ROUTE_FAILED: &str = "failed";
+pub const ROUTE_CONNECTED: &str = "connected";
+
 /// Interface for client to send data and commands.
 #[async_trait]
 pub trait Interface: Send + Clone + 'static + Sized {
+    /// Which route a new connection is trying, and how it went.
+    fn route_status(&self, _route: &str, _state: &str) {}
     /// Send message data to remote peer.
     fn send(&self, data: Data);
     fn msgbox(&self, msgtype: &str, title: &str, text: &str, link: &str);

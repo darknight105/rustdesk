@@ -1745,6 +1745,7 @@ pub trait InvokeUiSession: Send + Sync + Clone + 'static + Sized + Default {
     fn adapt_size(&self);
     fn on_rgba(&self, display: usize, rgba: &mut scrap::ImageRgb);
     fn msgbox(&self, msgtype: &str, title: &str, text: &str, link: &str, retry: bool);
+    fn route_status(&self, _route: &str, _state: &str) {}
     #[cfg(any(target_os = "android", target_os = "ios"))]
     fn clipboard(&self, content: String);
     fn cancel_msgbox(&self, tag: &str);
@@ -1795,6 +1796,10 @@ impl<T: InvokeUiSession> Interface for Session<T> {
         if let Some(sender) = self.sender.read().unwrap().as_ref() {
             sender.send(data).ok();
         }
+    }
+
+    fn route_status(&self, route: &str, state: &str) {
+        self.ui_handler.route_status(route, state);
     }
 
     fn msgbox(&self, msgtype: &str, title: &str, text: &str, link: &str) {

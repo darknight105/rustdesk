@@ -157,6 +157,11 @@ class _ViewCameraTabPageState extends State<ViewCameraTabPage> {
                 connectionType.direct.value == ConnectionType.strDirect;
             String msgConn = getConnectionText(
                 secure, direct, connectionType.stream_type.value);
+            final route = connectionType.route.value;
+            if (route.isNotEmpty) {
+              msgConn +=
+                  '\n${translate(route == 'public' ? 'Official route' : 'Self-hosted route')}';
+            }
             var msgFingerprint = '${translate('Fingerprint')}:\n';
             var fingerprint = FingerprintState.find(key).value;
             if (fingerprint.isEmpty) {

@@ -791,6 +791,9 @@ class OverlayDialogManager {
   OverlayEntry? _mobileActionsOverlayEntry;
   RxBool mobileActionsOverlayVisible = true.obs;
 
+  /// Route -> state of a connection being made, shown under "Connecting...".
+  final connectRoutes = <String, String>{}.obs;
+
   setMobileActionsOverlayVisible(bool v, {store = true}) {
     if (store) {
       bind.setLocalFlutterOption(k: kOptionShowMobileAction, v: v ? 'Y' : 'N');
@@ -918,6 +921,8 @@ class OverlayDialogManager {
                   Center(
                       child: Text(translate(text),
                           style: const TextStyle(fontSize: 15))),
+                  if (text == translate('Connecting...'))
+                    Obx(() => _connectRoutesWidget(connectRoutes)),
                   const SizedBox(height: 20),
                   Offstage(
                       offstage: !showCancel,
@@ -2362,35 +2367,40 @@ bool handleUriLink({List<String>? cmdArgs, Uri? uri, String? uriString}) {
         Future.delayed(Duration.zero, () {
           rustDeskWinManager.newFileTransfer(id!,
               loginMethod: loginMethod,
-              password: password, forceRelay: forceRelay);
+              password: password,
+              forceRelay: forceRelay);
         });
         break;
       case UriLinkType.viewCamera:
         Future.delayed(Duration.zero, () {
           rustDeskWinManager.newViewCamera(id!,
               loginMethod: loginMethod,
-              password: password, forceRelay: forceRelay);
+              password: password,
+              forceRelay: forceRelay);
         });
         break;
       case UriLinkType.portForward:
         Future.delayed(Duration.zero, () {
           rustDeskWinManager.newPortForward(id!, false,
               loginMethod: loginMethod,
-              password: password, forceRelay: forceRelay);
+              password: password,
+              forceRelay: forceRelay);
         });
         break;
       case UriLinkType.rdp:
         Future.delayed(Duration.zero, () {
           rustDeskWinManager.newPortForward(id!, true,
               loginMethod: loginMethod,
-              password: password, forceRelay: forceRelay);
+              password: password,
+              forceRelay: forceRelay);
         });
         break;
       case UriLinkType.terminal:
         Future.delayed(Duration.zero, () {
           rustDeskWinManager.newTerminal(id!,
               loginMethod: loginMethod,
-              password: password, forceRelay: forceRelay);
+              password: password,
+              forceRelay: forceRelay);
         });
         break;
     }
@@ -2507,20 +2517,28 @@ List<String>? urlLinkToCmdArgs(Uri uri) {
     if (command == '--file-transfer') {
       connect(Get.context!, id,
           loginMethod: loginMethod,
-          isFileTransfer: true, forceRelay: forceRelay, password: password);
+          isFileTransfer: true,
+          forceRelay: forceRelay,
+          password: password);
     } else if (command == '--view-camera') {
       connect(Get.context!, id,
           loginMethod: loginMethod,
-          isViewCamera: true, forceRelay: forceRelay, password: password);
+          isViewCamera: true,
+          forceRelay: forceRelay,
+          password: password);
     } else if (command == '--terminal') {
       connect(Get.context!, id,
           loginMethod: loginMethod,
-          isTerminal: true, forceRelay: forceRelay, password: password);
+          isTerminal: true,
+          forceRelay: forceRelay,
+          password: password);
     } else if (command == '--terminal-admin') {
       setEnvTerminalAdmin();
       connect(Get.context!, id,
           loginMethod: loginMethod,
-          isTerminal: true, forceRelay: forceRelay, password: password);
+          isTerminal: true,
+          forceRelay: forceRelay,
+          password: password);
     } else {
       // Default to remote desktop for '--connect', '--play', or direct connection
       connect(Get.context!, id,
@@ -2965,6 +2983,52 @@ bool usingBuiltinServer() =>
 /// [text], for display, without the built-in server's address.
 String hideBuiltinServer(String text) =>
     isWeb ? text : bind.mainGetCommonSync(key: 'hide-server:$text');
+
+Widget _connectRoutesWidget(Map<String, String> routes) {
+  if (routes.isEmpty) return const SizedBox.shrink();
+  Widget row(String route, String title) {
+    final state = routes[route] ?? '';
+    final Widget mark;
+    final String label;
+    switch (state) {
+      case 'trying':
+        mark = const SizedBox(
+            width: 14,
+            height: 14,
+            child: CircularProgressIndicator(strokeWidth: 2));
+        label = translate('route_trying');
+        break;
+      case 'failed':
+        mark = const Icon(Icons.cancel, size: 16, color: Colors.redAccent);
+        label = translate('route_failed');
+        break;
+      case 'connected':
+        mark = const Icon(Icons.check_circle, size: 16, color: Colors.green);
+        label = translate('route_connected');
+        break;
+      default:
+        mark = const Icon(Icons.radio_button_unchecked,
+            size: 16, color: Colors.grey);
+        label = translate('route_waiting');
+    }
+    return Row(children: [
+      mark,
+      const SizedBox(width: 8),
+      Expanded(
+          child: Text('${translate(title)} · $label',
+              style: const TextStyle(fontSize: 13))),
+    ]).marginOnly(top: 8);
+  }
+
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const SizedBox(height: 8),
+      row('builtin', 'Self-hosted route'),
+      row('public', 'Official route'),
+    ],
+  );
+}
 
 class ServerConfig {
   late String idServer;

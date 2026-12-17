@@ -317,6 +317,7 @@ impl RendezvousMediator {
         MANUAL_RESTART_NOTIFY.notify_waiters();
         // The states are of the server that may just have been left.
         Config::reset_online();
+        crate::common::set_fallback_online(0);
         log::info!("server restart");
     }
 
@@ -411,6 +412,8 @@ impl RendezvousMediator {
                             // one's state goes offline.
                             if !crate::is_public_fallback_host(&host) {
                                 Config::update_latency(&crate::common::latency_host(&check_port(&host, RENDEZVOUS_PORT)), -1);
+                            } else {
+                                crate::common::set_fallback_online(-1);
                             }
                             while !SHOULD_EXIT.load(Ordering::SeqCst)
                                 && (started.elapsed().as_millis() as u64) < retry_after
@@ -509,6 +512,8 @@ impl RendezvousMediator {
                 if (latency - old_latency).abs() > n || old_latency <= 0 {
                     if !fallback {
                         Config::update_latency(&crate::common::latency_host(&host), latency);
+                    } else {
+                        crate::common::set_fallback_online(latency);
                     }
                     log::debug!("Latency of {}: {}ms", crate::common::hide_builtin_server(&host), latency as f64 / 1000.);
                     old_latency = latency;
@@ -558,6 +563,8 @@ impl RendezvousMediator {
                             if fails >= MAX_FAILS2 {
                                 if !fallback {
                                     Config::update_latency(&crate::common::latency_host(&host), -1);
+                                } else {
+                                    crate::common::set_fallback_online(-1);
                                 }
                                 old_latency = 0;
                                 if last_dns_check.elapsed().as_millis() as i64 > DNS_INTERVAL {
@@ -573,6 +580,8 @@ impl RendezvousMediator {
                             } else if fails >= MAX_FAILS1 {
                                 if !fallback {
                                     Config::update_latency(&crate::common::latency_host(&host), 0);
+                                } else {
+                                    crate::common::set_fallback_online(0);
                                 }
                                 old_latency = 0;
                             }
@@ -720,6 +729,8 @@ impl RendezvousMediator {
                     .unwrap_or(0);
                 if !fallback {
                     Config::update_latency(&crate::common::latency_host(&host), latency);
+                } else {
+                    crate::common::set_fallback_online(latency);
                 }
                 log::debug!("Latency of {}: {}ms", crate::common::hide_builtin_server(&host), latency as f64 / 1000.);
             };

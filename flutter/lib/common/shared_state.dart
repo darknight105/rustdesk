@@ -78,6 +78,14 @@ class ConnectionType {
   final Rx<String> _secure = kInvalidValueStr.obs;
   final Rx<String> _direct = kInvalidValueStr.obs;
   final Rx<String> _stream_type = kInvalidValueStr.obs;
+  final Rx<String> _route = ''.obs;
+
+  /// The route the connection went through, when there was a choice.
+  Rx<String> get route => _route;
+
+  void setRoute(String v) {
+    _route.value = v;
+  }
 
   Rx<String> get secure => _secure;
   Rx<String> get direct => _direct;
